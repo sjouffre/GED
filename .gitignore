@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.db
+*.db-wal
+*.db-shm
+dist/
+build/
+.eggs/
+*.egg-info/
+.pytest_cache/
+/classeur_*_all.deb
+packaging/debian/pkg/
+packaging/windows/installer/

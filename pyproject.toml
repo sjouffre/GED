@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "classeur"
+version = "1.0.0"
+description = "Classeur — un classeur numérique simple et en français pour classer ses documents"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+dependencies = [
+    "pillow>=9.0",
+    "pymupdf>=1.23",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+classeur = "classeur.__main__:main"
+
+[project.gui-scripts]
+classeur-gui = "classeur.app:main"
+
+[tool.setuptools.packages.find]
+include = ["classeur*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

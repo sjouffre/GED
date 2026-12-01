@@ -1,0 +1,32 @@
+CLASSEUR — version portable Windows (8.1 / 10 / 11)
+====================================================
+
+PRÉREQUIS
+1. Installer Python 3.8 à 3.11 depuis https://www.python.org/downloads/windows/
+   → cochez « Add Python to PATH » à l'étape d'installation.
+   (Python 3.8 est la dernière version compatible Windows 8/8.1.)
+2. Double-cliquer sur « Lancer-Classeur.bat » : il installe les bibliothèques
+   nécessaires (une seule fois) puis ouvre l'application.
+
+RECHERCHE DANS LES SCANS (OCR, FACULTATIF)
+Dans PowerShell administrateur :
+   winget install --id UB-Mannheim.TesseractOCR -e
+   winget install --id Tesseract-OCR.Tesseract-OCR.langpack.fra -e
+Sans Tesseract, tout le reste fonctionne (aperçus, recherche dans les PDF
+texte, Word, OpenDocument, notes…).
+
+OÙ SONT VOS DONNÉES ?
+- Vos fichiers : Documents\Classeur\
+- L'index et les réglages : %APPDATA%\Classeur\
+Copiez ces deux endroits pour sauvegarder ou transférer sur un autre PC.
+
+POUR FABRIQUER UN VRAI INSTALLATEUR .exe (standalone, sans Python requis)
+Sur un PC Windows avec Python installé, lancez : packaging\windows\build_windows.bat
+Le résultat est dans dist\Classeur\ (à zipper) et packaging\windows\installer\.
+
+CONTENU DU ZIP
+- classeur/            le logiciel
+- run_classeur.py      point d'entrée
+- requirements.txt     bibliothèques Python
+- Lancer-Classeur.bat   lanceur en un double-clic
+- README.md            guide complet en français

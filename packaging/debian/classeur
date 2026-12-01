@@ -1,0 +1,2 @@
+#!/bin/sh
+PYTHONPATH=/usr/lib/classeur exec python3 -m classeur "$@"
