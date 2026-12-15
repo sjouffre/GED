@@ -154,3 +154,19 @@ MIT.
 - **Thème « Contraste élevé »** pour l'accessibilité (Affichage → Thème contraste élevé).
 
 Dépendances optionnelles (`requirements-optional.txt`) : `pyzipper` (coffre chiffré), `tkinterdnd2` (dépôt de fichiers depuis l'explorateur).
+
+## Si l'application ne se lance pas (rien ne se passe)
+
+Depuis un menu, les erreurs sont invisibles : lancez depuis un terminal pour voir le message :
+
+```bash
+classeur
+cat ~/.config/classeur/erreur.log    # journal des erreurs écrit automatiquement
+```
+
+Vérifications usuelles :
+```bash
+python3 -c "import tkinter"            # doit ne rien afficher (paquet python3-tk)
+sudo apt install python3-tk            # si le test ci-dessus échoue
+ls -l /usr/share/applications/classeur.desktop   # entrée de menu présente ?
+```

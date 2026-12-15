@@ -3,7 +3,7 @@
 ; Compilation : ISCC.exe inno_setup.iss  (ou via Inno Setup Compiler)
 
 #define AppName "Classeur"
-#define AppVersion "1.2.1"
+#define AppVersion "1.2.2"
 #define AppPublisher "Projet Classeur"
 #define AppExe "Classeur.exe"
 

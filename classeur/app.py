@@ -155,6 +155,7 @@ class ClasseurApp(_BaseTk):
         self._build_toolbar()
         self._build_main()
         self._build_statusbar()
+        self._build_help_pane()
         self.apply_zoom()
         self.apply_theme()
         self._bind_keys()
@@ -173,7 +174,6 @@ class ClasseurApp(_BaseTk):
             roots = list_children(self.db, None, "nom")
             if roots:
                 self.open_node(int(roots[0]["id"]))
-        self._build_help_pane()
         self._worker = threading.Thread(target=self._worker_loop, daemon=True)
         self._worker.start()
         self.after(200, self._poll_results)
@@ -432,8 +432,9 @@ class ClasseurApp(_BaseTk):
             s.configure("TCombobox", fieldbackground=field, foreground=fg)
             s.configure("Treeview", background=field, fieldbackground=field, foreground=fg)
             s.configure("Treeview.Heading", background=bg, foreground=fg)
-            for w in (self.txt_preview, self.txt_notes, self.help_text):
-                w.configure(bg=field, fg=fg, insertbackground=fg)
+            for w in (self.txt_preview, self.txt_notes, getattr(self, "help_text", None)):
+                if w is not None:
+                    w.configure(bg=field, fg=fg, insertbackground=fg)
             for m in self._menus:
                 m.configure(bg=field, fg=fg, activebackground=sel, activeforeground="#000000")
         elif dark:
@@ -448,8 +449,9 @@ class ClasseurApp(_BaseTk):
             s.configure("Treeview", background=field, fieldbackground=field, foreground=fg)
             s.configure("Treeview.Heading", background=bg, foreground=fg)
             s.configure("Horizontal.TScale", background=bg)
-            for w in (self.txt_preview, self.txt_notes, self.help_text):
-                w.configure(bg=field, fg=fg, insertbackground=fg)
+            for w in (self.txt_preview, self.txt_notes, getattr(self, "help_text", None)):
+                if w is not None:
+                    w.configure(bg=field, fg=fg, insertbackground=fg)
             for m in self._menus:
                 m.configure(bg=field, fg=fg, activebackground=sel, activeforeground=fg)
         else:
@@ -461,8 +463,9 @@ class ClasseurApp(_BaseTk):
             s.configure("TCombobox", fieldbackground="", foreground="")
             s.configure("Treeview", background="", fieldbackground="", foreground="")
             s.configure("Treeview.Heading", background="", foreground="")
-            for w in (self.txt_preview, self.txt_notes, self.help_text):
-                w.configure(bg="white", fg="black", insertbackground="black")
+            for w in (self.txt_preview, self.txt_notes, getattr(self, "help_text", None)):
+                if w is not None:
+                    w.configure(bg="white", fg="black", insertbackground="black")
             for m in self._menus:
                 m.configure(bg="", fg="", activebackground="", activeforeground="")
         self.apply_zoom()
