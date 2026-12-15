@@ -13,7 +13,7 @@ where ISCC >nul 2>nul
 if %errorlevel%==0 (
   ISCC packaging\windows\inno_setup.iss
 ) else (
-  echo ISCC introuve : installez Inno Setup (https://jrsoftware.org/isdl.php) pour fabriquer l'installateur .exe
-  echo Le dossier dist\Classeur peut deja etre compressé en ZIP et distribué tel quel.
+  echo ISCC introuvable : installez Inno Setup (https://jrsoftware.org/isdl.php) pour fabriquer l'installateur .exe
+  echo Le dossier dist\Classeur peut déjà être compressé en ZIP et distribué tel quel.
 )
 pause

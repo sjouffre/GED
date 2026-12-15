@@ -17,7 +17,17 @@ DOC_SORTS = ("date", "nom")
 DEFAULT_DOC_SORT = "date"
 
 
+def portable_root():
+    base = Path(__file__).resolve().parent.parent
+    if (base / "PORTABLE.txt").exists():
+        return base / ".donnees-classeur"
+    return None
+
+
 def config_dir() -> Path:
+    pr = portable_root()
+    if pr is not None:
+        return pr
     if platform.system() == "Windows":
         base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
         return Path(base) / APP_NAME
@@ -26,6 +36,9 @@ def config_dir() -> Path:
 
 
 def default_vault() -> Path:
+    pr = portable_root()
+    if pr is not None:
+        return pr / "Documents"
     docs = Path(os.path.expanduser("~/Documents"))
     if not docs.exists():
         docs = Path(os.path.expanduser("~"))

@@ -8,9 +8,9 @@ def main() -> int:
         from .app import main as app_main
     except ImportError as exc:
         sys.stderr.write(
-            "L'interface graphique necessite le module tkinter (paquet python3-tk "
+            "L'interface graphique nécessite le module tkinter (paquet python3-tk "
             "sous Debian/Ubuntu, ou l'installateur Python officiel sous Windows).\n"
-            f"Detail : {exc}\n"
+            f"Détail : {exc}\n"
         )
         return 1
     return app_main()

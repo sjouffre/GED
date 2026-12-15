@@ -1,0 +1,8 @@
+Mode portable activé : la présence de ce fichier fait que Classeur stocke
+TOUTES ses données (base, réglages, aperçus, documents) dans le dossier
+".donnees-classeur" situé à côté de ce fichier.
+
+Résultat : le dossier "Classeur" entier peut être copié sur une clé USB ou
+un disque externe et fonctionnera sur n'importe quel PC Windows 8.1/10/11
+équipé de Python 3.8 à 3.13, sans aucune installation ni modification du
+registre. Pour quitter le mode portable, supprimez simplement ce fichier.

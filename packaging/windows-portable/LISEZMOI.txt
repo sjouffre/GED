@@ -1,12 +1,20 @@
-CLASSEUR — version portable Windows (8.1 / 10 / 11)
-====================================================
+CLASSEUR — version portable Windows (8.1 / 10 / 11), SANS INSTALLATION
+=======================================================================
 
 PRÉREQUIS
-1. Installer Python 3.8 à 3.11 depuis https://www.python.org/downloads/windows/
+1. Installer Python 3.8 à 3.13 depuis https://www.python.org/downloads/windows/
    → cochez « Add Python to PATH » à l'étape d'installation.
    (Python 3.8 est la dernière version compatible Windows 8/8.1.)
 2. Double-cliquer sur « Lancer-Classeur.bat » : il installe les bibliothèques
    nécessaires (une seule fois) puis ouvre l'application.
+
+FONCTIONNEMENT 100 % PORTABLE (clé USB, disque externe)
+Le fichier PORTABLE.txt fourni fait que Classeur ne touche à rien en dehors
+de son propre dossier : toutes les données (documents, index, réglages) sont
+stockées dans « .donnees-classeur » à côté de ce LISEZMOI.txt.
+→ Copiez le dossier « Classeur » sur une clé USB : il fonctionnera tel quel
+  sur n'importe quel PC Windows 8.1/10/11 ayant Python, sans installation.
+  (Pour revenir au mode normal, supprimez PORTABLE.txt.)
 
 RECHERCHE DANS LES SCANS (OCR, FACULTATIF)
 Dans PowerShell administrateur :
@@ -16,9 +24,8 @@ Sans Tesseract, tout le reste fonctionne (aperçus, recherche dans les PDF
 texte, Word, OpenDocument, notes…).
 
 OÙ SONT VOS DONNÉES ?
-- Vos fichiers : Documents\Classeur\
-- L'index et les réglages : %APPDATA%\Classeur\
-Copiez ces deux endroits pour sauvegarder ou transférer sur un autre PC.
+- Mode portable (ce ZIP) : dans « .donnees-classeur/Documents » à côté.
+- Mode normal (sans PORTABLE.txt) : Documents\Classeur\ et %APPDATA%\Classeur\
 
 POUR FABRIQUER UN VRAI INSTALLATEUR .exe (standalone, sans Python requis)
 Sur un PC Windows avec Python installé, lancez : packaging\windows\build_windows.bat
@@ -29,4 +36,5 @@ CONTENU DU ZIP
 - run_classeur.py      point d'entrée
 - requirements.txt     bibliothèques Python
 - Lancer-Classeur.bat   lanceur en un double-clic
+- PORTABLE.txt         active le mode 100 % portable (clé USB)
 - README.md            guide complet en français

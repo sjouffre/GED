@@ -21,6 +21,10 @@ def available() -> bool:
     return tesseract_exe() is not None
 
 
+from functools import lru_cache
+
+
+@lru_cache(maxsize=1)
 def default_langs() -> str:
     exe = tesseract_exe()
     if not exe:

@@ -97,6 +97,14 @@ def office_first_page(path, cache_dir, timeout=120):
     return None
 
 
+def office_cached(path, cache_dir):
+    key = _key(path)
+    pdf_out = Path(cache_dir) / ("conv_%s.pdf" % key)
+    if pdf_out.exists():
+        return pdf_first_page(pdf_out, cache_dir)
+    return None
+
+
 def document_preview(path, cache_dir):
     ext = ext_of(path)
     if ext in IMAGE_EXTS:

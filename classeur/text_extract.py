@@ -45,9 +45,24 @@ def _read_text(path, max_chars) -> str:
         return f.read(max_chars)
 
 
+MAX_MEMBER_BYTES = 64 * 1024 * 1024
+
+
+def _safe_xml(z, member, max_bytes=MAX_MEMBER_BYTES):
+    info = z.getinfo(member)
+    if info.file_size > max_bytes:
+        return None
+    xml = z.read(member)
+    if b"<!DOCTYPE" in xml or b"<!ENTITY" in xml:
+        return None
+    return xml
+
+
 def _docx_text(path, max_chars) -> str:
     with zipfile.ZipFile(fs_path(path)) as z:
-        xml = z.read("word/document.xml")
+        xml = _safe_xml(z, "word/document.xml")
+    if xml is None:
+        return ""
     root = ET.fromstring(xml)
     paras = []
     for p in root.iter(W_NS + "p"):
@@ -58,7 +73,9 @@ def _docx_text(path, max_chars) -> str:
 
 def _odt_text(path, max_chars) -> str:
     with zipfile.ZipFile(fs_path(path)) as z:
-        xml = z.read("content.xml")
+        xml = _safe_xml(z, "content.xml")
+    if xml is None:
+        return ""
     root = ET.fromstring(xml)
     paras = []
     for p in root.iter(T_NS + "p"):
@@ -73,7 +90,10 @@ def _pptx_text(path, max_chars) -> str:
     with zipfile.ZipFile(fs_path(path)) as z:
         slides = sorted(n for n in z.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n))
         for s in slides:
-            root = ET.fromstring(z.read(s))
+            xml = _safe_xml(z, s)
+            if xml is None:
+                continue
+            root = ET.fromstring(xml)
             parts.append(" ".join(t for t in root.itertext()))
     return "\n".join(parts)[:max_chars]
 
@@ -82,7 +102,10 @@ def _xlsx_text(path, max_chars) -> str:
     with zipfile.ZipFile(fs_path(path)) as z:
         names = z.namelist()
         if "xl/sharedStrings.xml" in names:
-            root = ET.fromstring(z.read("xl/sharedStrings.xml"))
+            xml = _safe_xml(z, "xl/sharedStrings.xml")
+            if xml is None:
+                return ""
+            root = ET.fromstring(xml)
             return " ".join(root.itertext())[:max_chars]
     return ""
 

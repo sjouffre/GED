@@ -146,6 +146,10 @@ class ClasseurApp(tk.Tk):
         last = cfg.get("last_node")
         if last and self.db.get_node(last):
             self.open_node(int(last))
+        else:
+            roots = list_children(self.db, None, "nom")
+            if roots:
+                self.open_node(int(roots[0]["id"]))
         self._worker = threading.Thread(target=self._worker_loop, daemon=True)
         self._worker.start()
         self.after(200, self._poll_results)
@@ -215,7 +219,6 @@ class ClasseurApp(tk.Tk):
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
         self.tree.bind("<Button-3>", self._tree_popup)
         self.tree_menu = tk.Menu(self, tearoff=0)
-        self._menus.append(self.tree_menu)
         right = ttk.PanedWindow(self, orient="vertical")
         pane.add(right, weight=3)
         top = ttk.Frame(right)
@@ -244,7 +247,6 @@ class ClasseurApp(tk.Tk):
         self.docs.bind("<<TreeviewSelect>>", self._on_doc_select)
         self.docs.bind("<Double-1>", self._on_doc_double)
         self.docs_menu = tk.Menu(self, tearoff=0)
-        self._menus.append(self.docs_menu)
         self.docs.bind("<Button-3>", self._docs_popup)
         bottom = ttk.Frame(right)
         right.add(bottom, weight=2)
@@ -279,7 +281,7 @@ class ClasseurApp(tk.Tk):
         self.lbl_zoom_pct = ttk.Label(zoomf, text="100 %", width=6)
         self.lbl_zoom_pct.pack(side="left")
         ttk.Button(zoomf, text="A+", width=3, command=lambda: self.set_zoom(self.zoom + 0.1)).pack(side="left", padx=(4, 0))
-        ttk.Label(zoomf, text="  taille du texte").pack(side="left", padx=(6, 0))
+        ttk.Label(zoomf, text="Taille du texte").pack(side="left", padx=(6, 0))
 
     def _bind_keys(self):
         self.bind("<Control-f>", lambda e: self.entry_search.focus_set())
@@ -288,8 +290,9 @@ class ClasseurApp(tk.Tk):
         self.bind("<Control-o>", lambda e: self.cmd_add_files())
         self.bind("<Control-q>", lambda e: self._on_close())
         self.bind("<F5>", lambda e: self.refresh_all())
-        self.bind("<Delete>", lambda e: self.cmd_delete_doc())
-        self.bind("<F2>", lambda e: self.cmd_rename_node())
+        self.tree.bind("<Delete>", lambda e: self.cmd_delete_node())
+        self.docs.bind("<Delete>", lambda e: self.cmd_delete_doc())
+        self.tree.bind("<F2>", lambda e: self.cmd_rename_node())
 
     def icon_for(self, color, shape):
         key = (color, shape)
@@ -424,7 +427,7 @@ class ClasseurApp(tk.Tk):
     def _insert_doc_row(self, doc):
         self.docs.insert("", "end", iid=str(doc["id"]), values=(
             doc["name"], format_size(doc["size"]), format_date(doc["file_date"]),
-            "oui" if doc["analyse_ok"] else "—", (doc["notes"] or "")[:60]))
+            "Oui" if doc["analyse_ok"] else "—", (doc["notes"] or "")[:60]))
 
     def cmd_search(self):
         q = self.entry_search.get().strip()
@@ -549,6 +552,8 @@ class ClasseurApp(tk.Tk):
     def cmd_new_dossier(self):
         parent = self._selected_node()
         if parent is None:
+            parent = self.current_node
+        if parent is None:
             messagebox.showinfo("Choisissez un dossier", "Sélectionnez d'abord un classeur ou un dossier à gauche.")
             return
         node = self.db.get_node(parent)
@@ -567,7 +572,8 @@ class ClasseurApp(tk.Tk):
             messagebox.showerror("Impossible de créer le dossier", str(exc))
             return
         self.refresh_tree()
-        self.tree.item(str(parent), open=True)
+        if self.tree.exists(str(parent)):
+            self.tree.item(str(parent), open=True)
         self.open_node(int(new["id"]))
         self.set_status("Dossier « %s » créé." % new["name"])
 
@@ -725,6 +731,7 @@ class ClasseurApp(tk.Tk):
                 menu.add_command(label="Ouvrir ce dossier", command=lambda: self.open_node(int(iid[1:])))
             else:
                 menu.add_command(label="Ouvrir le fichier", command=self.cmd_open_doc)
+                menu.add_command(label="Ouvrir le dossier contenant", command=self.cmd_open_parent_folder)
                 menu.add_command(label="Extraire le texte (recherche)", command=self.cmd_analyze_doc)
                 menu.add_command(label="Supprimer du classeur…", command=self.cmd_delete_doc)
         menu.tk_popup(event.x_root, event.y_root)
@@ -738,8 +745,19 @@ class ClasseurApp(tk.Tk):
         txt.insert("1.0", GUIDE)
         txt.configure(state="disabled")
 
+    def cmd_open_parent_folder(self):
+        doc_id = self._selected_doc() or self.current_doc
+        if not doc_id:
+            return
+        doc = self.db.get_document(doc_id)
+        if doc is None:
+            return
+        node = self.db.get_node(doc["node_id"])
+        if node is not None:
+            open_path(self.vault.node_abs_path(node))
+
     def cmd_about(self):
-        ocr_status = "oui" if ocr.available() else "non (installez Tesseract pour chercher dans les images et scans)"
+        ocr_status = "Oui" if ocr.available() else "Non (installez Tesseract pour chercher dans les images et scans)"
         messagebox.showinfo(
             "À propos de Classeur",
             "Classeur version %s\n\nUn classeur numérique simple, en français, pour ranger vos documents.\n\n"
@@ -838,7 +856,7 @@ TRIER
 - Menu Affichage : par nom, par date, ou les 15 derniers dossiers ouverts.
 
 ACCESSIBILITÉ
-- En bas à droite, le curseur « taille du texte » grossit toutes les lettres
+- En bas à droite, le curseur « Taille du texte » grossit toutes les lettres
   (de 70 % à 200 %).
 
 ASTUCES
