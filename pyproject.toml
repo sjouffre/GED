@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gribouilleged"
-version = "1.3.0"
+version = "1.3.1"
 description = "Classeur — un classeur numérique simple et en français pour classer ses documents"
 readme = "README.md"
 requires-python = ">=3.8"

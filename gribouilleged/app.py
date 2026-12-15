@@ -279,7 +279,7 @@ class ClasseurApp(_BaseTk):
         ttk.Button(bar, text="Rechercher", command=self.cmd_search).pack(side="left", padx=4)
         ttk.Button(bar, text="Avancée…", command=self.cmd_search_advanced).pack(side="left", padx=4)
         self.combo_hist = ttk.Combobox(bar, width=20, state="readonly",
-                                       values=list(cfg.get("search_history", [])))
+                                       values=list(self.cfg.get("search_history", [])))
         self.combo_hist.pack(side="left", padx=4)
         self.combo_hist.bind("<<ComboboxSelected>>", self._on_history_pick)
         ttk.Button(bar, text="Tout voir", command=self.reset_view).pack(side="left", padx=4)

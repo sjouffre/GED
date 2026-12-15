@@ -3,7 +3,7 @@
 ; Compilation : ISCC.exe inno_setup.iss  (ou via Inno Setup Compiler)
 
 #define AppName "GribouilleGED"
-#define AppVersion "1.3.0"
+#define AppVersion "1.3.1"
 #define AppPublisher "Projet Classeur"
 #define AppExe "GribouilleGED.exe"
 
