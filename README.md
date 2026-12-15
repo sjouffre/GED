@@ -139,3 +139,18 @@ tests/              tests pytest du cœur
 ## Licence
 
 MIT.
+
+## Nouveautés 1.2.0
+
+- **Aide avec F1** : volet d'aide façon Word, épinglé à droite de la fenêtre (F1 ou menu Aide).
+- **Sauvegarde automatique paramétrable** : copie horodatée complète (documents + index) toutes les **10 minutes par défaut** — réglable dans Fichier → Options, avec nombre de sauvegardes conservées, bouton « Sauvegarder maintenant » et dossier `sauvegardes/`.
+- **Recherche avancée** : filtre par type de fichier et par période (7/30 jours, 12 mois, année).
+- **Historique des 10 dernières recherches** à côté de la barre de recherche.
+- **Multi-sélection** (Ctrl+clic) : corbeille/déplacement/extraction sur plusieurs documents d'un coup.
+- **Assistant d'import** : suggestion automatique du dossier selon le type de fichier (ex. .xlsx → « Comptabilité »).
+- **Export de l'index en CSV** (compatible Excel, UTF-8) : Fichier → « Exporter la liste des documents (CSV)… ».
+- **Vérification d'intégrité** : revérifie l'empreinte SHA-256 de chaque fichier et signale ceux modifiés ou absents.
+- **Corbeille à vidage automatique** paramétrable (30 jours par défaut, 0 = jamais).
+- **Thème « Contraste élevé »** pour l'accessibilité (Affichage → Thème contraste élevé).
+
+Dépendances optionnelles (`requirements-optional.txt`) : `pyzipper` (coffre chiffré), `tkinterdnd2` (dépôt de fichiers depuis l'explorateur).

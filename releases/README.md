@@ -1,16 +1,16 @@
-# Téléchargements prêts à l'emploi — Classeur 1.1.0
+# Téléchargements prêts à l'emploi — Classeur 1.2.0
 
 Deux fichiers binaires sont fournis directement dans ce dossier (et en pièces jointes
-de la [Release v1.1.0](https://github.com/sjouffre/GED/releases/tag/v1.1.0)) :
+de la [Release v1.2.0](https://github.com/sjouffre/GED/releases/tag/v1.2.0)) :
 
 | Fichier | Pour | Installation |
 |---|---|---|
-| `classeur_1.1.0_all.deb` | Debian / Ubuntu | `sudo apt install ./classeur_1.1.0_all.deb` |
-| `Classeur-1.1.0-Windows-portable.zip` | Windows 8.1 / 10 / 11 | dézipper, puis double-clic sur `Lancer-Classeur.bat` (Python 3.8–3.13 requis, voir `LISEZMOI.txt` dans le ZIP) |
+| `classeur_1.2.0_all.deb` | Debian / Ubuntu | `sudo apt install ./classeur_1.2.0_all.deb` |
+| `Classeur-1.2.0-Windows-portable.zip` | Windows 8.1 / 10 / 11 | dézipper, puis double-clic sur `Lancer-Classeur.bat` (Python 3.8–3.13 requis, voir `LISEZMOI.txt` dans le ZIP) |
 
 Téléchargement direct (sans passer par l'interface GitHub) :
-- https://raw.githubusercontent.com/sjouffre/GED/main/releases/classeur_1.1.0_all.deb
-- https://raw.githubusercontent.com/sjouffre/GED/main/releases/Classeur-1.1.0-Windows-portable.zip
+- https://raw.githubusercontent.com/sjouffre/GED/main/releases/classeur_1.2.0_all.deb
+- https://raw.githubusercontent.com/sjouffre/GED/main/releases/Classeur-1.2.0-Windows-portable.zip
 
 Pour fabriquer soi-même l'installateur Windows `.exe` autonome (sans Python requis sur
 le poste cible) : lancer `packaging/windows/build_windows.bat` sur un PC Windows.

@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS documents (
     sha256 TEXT NOT NULL DEFAULT '',
     tags TEXT NOT NULL DEFAULT '',
     deleted_from INTEGER,
+    deleted_at TEXT,
     added_at TEXT NOT NULL,
     file_date TEXT NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
@@ -112,6 +113,8 @@ class GedDB:
             self.conn.execute("ALTER TABLE documents ADD COLUMN sha256 TEXT NOT NULL DEFAULT ''")
         if "deleted_from" not in dcols:
             self.conn.execute("ALTER TABLE documents ADD COLUMN deleted_from INTEGER")
+        if "deleted_at" not in dcols:
+            self.conn.execute("ALTER TABLE documents ADD COLUMN deleted_at TEXT")
         ncols = {r[1] for r in self.conn.execute("PRAGMA table_info(nodes)")}
         if "hidden" not in ncols:
             self.conn.execute("ALTER TABLE nodes ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
@@ -309,6 +312,38 @@ class GedDB:
         ids = [int(r["id"]) for r in self.subtree(node_id)]
         ph = ",".join("?" * len(ids))
         return self.query("SELECT * FROM documents WHERE node_id IN (%s)" % ph, tuple(ids))
+
+    def list_hashed_documents(self):
+        return self.query("SELECT * FROM documents WHERE sha256 != ''")
+
+    def export_index_csv(self, out_path) -> int:
+        import csv
+
+        trash_id = self.get_kv("trash_id")
+        trash_ids = set()
+        if trash_id:
+            trash_ids = {int(r["id"]) for r in self.subtree(int(trash_id))}
+        rows = self.query(
+            "SELECT d.name, d.ext, d.size, d.file_date, d.added_at, d.tags, d.notes, d.node_id,"
+            " CASE WHEN d.analyse_ok = 1 THEN 'oui' ELSE '' END AS analyse,"
+            " n.name AS dossier"
+            " FROM documents d JOIN nodes n ON n.id = d.node_id"
+            " ORDER BY n.name COLLATE NOCASE, d.name COLLATE NOCASE"
+        )
+        count = 0
+        with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f, delimiter=";")
+            w.writerow(["Nom", "Type", "Taille (o)", "Modifié le", "Ajouté le",
+                        "Étiquettes", "Note", "Texte extrait", "Dossier", "Corbeille"])
+            for r in rows:
+                w.writerow([
+                    r["name"], r["ext"], r["size"], (r["file_date"] or "")[:10],
+                    (r["added_at"] or "")[:10], r["tags"] or "", r["notes"] or "",
+                    r["analyse"], r["dossier"],
+                    "oui" if int(r["node_id"]) in trash_ids else "",
+                ])
+                count += 1
+        return count
 
     def stats(self):
         trash_id = self.get_kv("trash_id")

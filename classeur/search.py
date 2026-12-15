@@ -17,29 +17,45 @@ def build_fts_query(q: str):
     return " ".join(terms)
 
 
-def search_documents(db, q: str, limit: int = 200):
+def search_documents(db, q: str, limit: int = 200, ext: str = None, since: str = None):
     query = build_fts_query(q)
-    if query is None:
+    extra = ""
+    params = []
+    if ext:
+        extra += " AND d.ext = ?"
+        params.append(ext)
+    if since:
+        extra += " AND d.file_date >= ?"
+        params.append(since)
+    if query is None and not (ext or since):
         return []
-    sql = (
-        "SELECT d.id, d.name, d.ext, d.size, d.file_date, d.added_at, d.notes, d.analyse_ok, d.tags,"
-        " d.node_id, n.name AS node_name, n.relpath AS node_relpath,"
-        " snippet(docs_fts, 2, '«', '»', '…', 12) AS extrait"
-        " FROM docs_fts f JOIN documents d ON d.id = f.rowid JOIN nodes n ON n.id = d.node_id"
-        " WHERE docs_fts MATCH ? ORDER BY rank LIMIT ?"
+    cols = (
+        "d.id, d.name, d.ext, d.size, d.file_date, d.added_at, d.notes, d.analyse_ok, d.tags,"
+        " d.node_id, n.name AS node_name, n.relpath AS node_relpath"
     )
-    try:
-        return db.query(sql, (query, limit))
-    except sqlite3.OperationalError:
-        like = "%" + q.strip().lower() + "%"
-        return db.query(
-            "SELECT d.id, d.name, d.ext, d.size, d.file_date, d.added_at, d.notes, d.analyse_ok, d.tags,"
-            " d.node_id, n.name AS node_name, n.relpath AS node_relpath, '' AS extrait"
-            " FROM documents d JOIN nodes n ON n.id = d.node_id"
-            " WHERE lower(d.name) LIKE ? OR lower(d.notes) LIKE ? OR lower(d.contenu) LIKE ? OR lower(d.tags) LIKE ?"
-            " ORDER BY d.file_date DESC LIMIT ?",
-            (like, like, like, like, limit),
+    if query is not None:
+        sql = (
+            "SELECT " + cols + ", snippet(docs_fts, 2, '«', '»', '…', 12) AS extrait"
+            " FROM docs_fts f JOIN documents d ON d.id = f.rowid JOIN nodes n ON n.id = d.node_id"
+            " WHERE docs_fts MATCH ?" + extra + " ORDER BY rank LIMIT ?"
         )
+        try:
+            return db.query(sql, tuple([query] + params + [limit]))
+        except sqlite3.OperationalError:
+            query = None
+    if query is None:
+        like = "%" + (q or "").strip().lower() + "%"
+        sql = (
+            "SELECT " + cols + ", '' AS extrait FROM documents d JOIN nodes n ON n.id = d.node_id"
+            " WHERE (lower(d.name) LIKE ? OR lower(d.notes) LIKE ? OR lower(d.contenu) LIKE ? OR lower(d.tags) LIKE ?)"
+            + extra + " ORDER BY d.file_date DESC LIMIT ?"
+        )
+        return db.query(sql, tuple([like, like, like, like] + params + [limit]))
+
+
+def list_extensions(db):
+    rows = db.query("SELECT DISTINCT ext FROM documents WHERE ext != '' ORDER BY ext")
+    return [r["ext"] for r in rows]
 
 
 def search_nodes(db, q: str, limit: int = 100):

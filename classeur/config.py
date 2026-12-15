@@ -59,6 +59,12 @@ DEFAULT_CONFIG = {
     "sort": DEFAULT_SORT,
     "doc_sort": DEFAULT_DOC_SORT,
     "last_node": None,
+    "theme": "clair",
+    "backup_enabled": True,
+    "backup_minutes": 10,
+    "backup_keep": 10,
+    "trash_days": 30,
+    "search_history": [],
 }
 
 

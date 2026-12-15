@@ -10,6 +10,8 @@ from pathlib import Path
 import hashlib
 import zipfile
 
+from datetime import timedelta
+
 from .db import GedDB, utcnow
 from .paths import fs_path
 
@@ -82,6 +84,51 @@ def unique_doc_name(db: GedDB, node_id, filename: str) -> str:
         candidate = f"{stem} ({i}){ext}"
         i += 1
     return candidate
+
+
+SUGGEST_RULES = [
+    (".pdf", ("facture", "devis", "contrat", "impôt", "impot", "relevé", "releve", "attestation", "avis")),
+    (".jpg", ("photo", "image", "scan", "diapo", "vacances")),
+    (".jpeg", ("photo", "image", "scan", "diapo", "vacances")),
+    (".png", ("photo", "image", "scan", "capture", "schéma", "schema")),
+    (".gif", ("image", "scan")),
+    (".bmp", ("image", "scan")),
+    (".webp", ("photo", "image")),
+    (".tif", ("scan", "document")),
+    (".tiff", ("scan", "document")),
+    (".docx", ("courrier", "lettre", "rapport", "compte rendu", "contrat", "cv")),
+    (".doc", ("courrier", "lettre", "rapport", "contrat")),
+    (".odt", ("courrier", "lettre", "rapport", "contrat")),
+    (".rtf", ("courrier", "lettre", "rapport")),
+    (".xlsx", ("compta", "budget", "tableau", "statistique", "planning")),
+    (".ods", ("compta", "budget", "tableau")),
+    (".csv", ("compta", "budget", "tableau", "liste")),
+    (".pptx", ("présentation", "presentation", "diaporama", "cours")),
+    (".odp", ("présentation", "presentation", "diaporama")),
+    (".txt", ("note", "mémo", "memo", "pense", "idée", "idee")),
+    (".md", ("note", "mémo", "memo", "pense")),
+]
+
+
+def suggest_node_for(db, doc):
+    keywords = None
+    for exts, kws in SUGGEST_RULES:
+        if doc["ext"] in exts:
+            keywords = kws
+            break
+    if not keywords:
+        return None
+    trash_id = db.get_kv("trash_id")
+    trash_ids = set()
+    if trash_id:
+        trash_ids = {int(r["id"]) for r in db.subtree(int(trash_id))}
+    for node in db.query("SELECT * FROM nodes WHERE hidden = 0 ORDER BY depth DESC, name COLLATE NOCASE"):
+        if int(node["id"]) in trash_ids:
+            continue
+        name = (node["name"] or "").lower()
+        if any(k in name for k in keywords):
+            return node
+    return None
 
 
 def sha256_file(path, chunk_size=1024 * 1024) -> str:
@@ -396,8 +443,8 @@ class Vault:
         if src.exists():
             os.rename(fs_path(src), fs_path(dest))
         self.db.execute(
-            "UPDATE documents SET node_id = ?, relpath = ?, deleted_from = ? WHERE id = ?",
-            (trash_id, trash["relpath"] + "/" + fs_name, doc["node_id"], doc_id),
+            "UPDATE documents SET node_id = ?, relpath = ?, deleted_from = ?, deleted_at = ? WHERE id = ?",
+            (trash_id, trash["relpath"] + "/" + fs_name, doc["node_id"], utcnow(), doc_id),
         )
 
     def restore_document(self, doc_id) -> None:
@@ -416,7 +463,7 @@ class Vault:
         if src.exists():
             os.rename(fs_path(src), fs_path(dest))
         self.db.execute(
-            "UPDATE documents SET node_id = ?, relpath = ?, deleted_from = NULL WHERE id = ?",
+            "UPDATE documents SET node_id = ?, relpath = ?, deleted_from = NULL, deleted_at = NULL WHERE id = ?",
             (node["id"], node["relpath"] + "/" + fs_name, doc_id),
         )
 
@@ -439,6 +486,25 @@ class Vault:
                     z.write(fs_path(p), p.relative_to(base).as_posix())
                     count += 1
         return count
+
+    def purge_trash(self, days: int) -> int:
+        if days <= 0:
+            return 0
+        trash_id = self.db.get_kv("trash_id")
+        if not trash_id:
+            return 0
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+        removed = 0
+        for child in list(self.db.query("SELECT * FROM nodes WHERE parent_id = ?", (int(trash_id),))):
+            if child["updated_at"] and child["updated_at"] < cutoff:
+                self.delete_node(int(child["id"]))
+                removed += 1
+        for doc in list(self.db.query(
+                "SELECT * FROM documents WHERE node_id = ? AND deleted_at IS NOT NULL AND deleted_at < ?",
+                (int(trash_id), cutoff))):
+            self.delete_document(int(doc["id"]))
+            removed += 1
+        return removed
 
     def merge_pdfs(self, node_id, out_path) -> int:
         try:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import os
 import platform
 import queue
 import threading
@@ -8,12 +9,13 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 
-from . import __version__, coffre, ocr, preview
+from . import __version__, backup, coffre, ocr, preview
+from . import config as cfgmod
 from .config import MAX_ZOOM, MIN_ZOOM, cache_dir as default_cache_dir, db_path, load_config, save_config
 from .db import GedDB
 from .icons import PALETTE, SHAPES, folder_png_bytes
-from .search import format_date, format_size, list_children, recent_nodes, search_documents, search_nodes
-from .vault import MAX_DEPTH, BadTypeError, DepthError, DuplicateNameError, Vault, VaultError, open_path, print_file
+from .search import format_date, format_size, list_children, list_extensions, recent_nodes, search_documents, search_nodes
+from .vault import MAX_DEPTH, BadTypeError, DepthError, DuplicateNameError, Vault, VaultError, open_path, print_file, sha256_file, suggest_node_for
 
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD
@@ -28,7 +30,8 @@ FONT_FAMILY = "Segoe UI" if platform.system() == "Windows" else "DejaVu Sans"
 
 VIEWS = [("Par nom (A → Z)", "nom"), ("Par date", "date"), ("15 derniers dossiers ouverts", "recents"), ("Corbeille", "corbeille")]
 DOC_SORTS = [("Par date", "date"), ("Par nom (A → Z)", "nom")]
-THEMES = [("Clair", "clair"), ("Sombre", "sombre")]
+THEMES = [("Clair", "clair"), ("Sombre", "sombre"), ("Contraste élevé", "contraste")]
+PERIODS = [("Toutes les dates", None), ("7 derniers jours", 7), ("30 derniers jours", 30), ("12 derniers mois", 365), ("Cette année", 365)]
 
 COMMON_EXTS = [
     "*.pdf", "*.docx", "*.doc", "*.odt", "*.ods", "*.odp", "*.pptx", "*.xlsx",
@@ -170,10 +173,49 @@ class ClasseurApp(_BaseTk):
             roots = list_children(self.db, None, "nom")
             if roots:
                 self.open_node(int(roots[0]["id"]))
+        self._build_help_pane()
         self._worker = threading.Thread(target=self._worker_loop, daemon=True)
         self._worker.start()
         self.after(200, self._poll_results)
+        days = int(cfg.get("trash_days", 30) or 0)
+        if days > 0:
+            try:
+                self.vault.purge_trash(days)
+            except Exception:
+                pass
+        self._schedule_backup()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _build_help_pane(self):
+        self.help_pane = ttk.Frame(self.main_pane)
+        head = ttk.Frame(self.help_pane)
+        head.pack(fill="x")
+        ttk.Label(head, text="Aide — Guide rapide", style="Gros.TLabel").pack(side="left", padx=8, pady=6)
+        ttk.Button(head, text="Fermer (F1)", command=lambda: self.toggle_help(False)).pack(side="right", padx=6, pady=6)
+        self.help_text = tk.Text(self.help_pane, wrap="word", padx=10, pady=10)
+        self.help_text.pack(fill="both", expand=True)
+        self.help_text.insert("1.0", GUIDE)
+        self.help_text.configure(state="disabled")
+        self._help_visible = False
+
+    def toggle_help(self, show=None):
+        if show is None:
+            show = not self._help_visible
+        if show and not self._help_visible:
+            self.main_pane.add(self.help_pane, weight=1)
+            self._help_visible = True
+        elif not show and self._help_visible:
+            self.main_pane.forget(self.help_pane)
+            self._help_visible = False
+
+    def _schedule_backup(self):
+        if self.cfg.get("backup_enabled", True):
+            mins = max(1, int(self.cfg.get("backup_minutes", 10) or 10))
+            self._backup_job = self.after(mins * 60 * 1000, self._backup_tick)
+
+    def _backup_tick(self):
+        self.job_queue.put(("backup",))
+        self._schedule_backup()
 
     def _build_menu(self):
         menubar = tk.Menu(self)
@@ -192,6 +234,10 @@ class ClasseurApp(_BaseTk):
         m_fichier.add_command(label="Verrouiller l'accès par mot de passe…", command=self.cmd_lock_set)
         m_fichier.add_command(label="Retirer le verrouillage", command=self.cmd_lock_remove)
         m_fichier.add_separator()
+        m_fichier.add_command(label="Exporter la liste des documents (CSV)…", command=self.cmd_export_csv)
+        m_fichier.add_command(label="Vérifier l'intégrité des fichiers…", command=self.cmd_integrity)
+        m_fichier.add_command(label="Options (sauvegarde auto, corbeille)…", command=self.cmd_options)
+        m_fichier.add_separator()
         m_fichier.add_command(label="Quitter", accelerator="Ctrl+Q", command=self._on_close)
         menubar.add_cascade(label="Fichier", menu=m_fichier)
         m_aff = tk.Menu(menubar, tearoff=0)
@@ -209,7 +255,7 @@ class ClasseurApp(_BaseTk):
         m_aff.add_command(label="Actualiser", accelerator="F5", command=self.refresh_all)
         menubar.add_cascade(label="Affichage", menu=m_aff)
         m_aide = tk.Menu(menubar, tearoff=0)
-        m_aide.add_command(label="Guide rapide", command=self.cmd_guide)
+        m_aide.add_command(label="Afficher l'aide (F1)", accelerator="F1", command=lambda: self.toggle_help(True))
         m_aide.add_command(label="À propos de Classeur", command=self.cmd_about)
         menubar.add_cascade(label="Aide", menu=m_aide)
         self._menus = [m_fichier, m_aff, m_aide]
@@ -225,6 +271,11 @@ class ClasseurApp(_BaseTk):
         self.entry_search.bind("<FocusIn>", self._clear_placeholder)
         self.entry_search.bind("<Return>", lambda e: self.cmd_search())
         ttk.Button(bar, text="Rechercher", command=self.cmd_search).pack(side="left", padx=4)
+        ttk.Button(bar, text="Avancée…", command=self.cmd_search_advanced).pack(side="left", padx=4)
+        self.combo_hist = ttk.Combobox(bar, width=20, state="readonly",
+                                       values=list(cfg.get("search_history", [])))
+        self.combo_hist.pack(side="left", padx=4)
+        self.combo_hist.bind("<<ComboboxSelected>>", self._on_history_pick)
         ttk.Button(bar, text="Tout voir", command=self.reset_view).pack(side="left", padx=4)
         ttk.Label(bar, text="  Voir :").pack(side="left", padx=(16, 2))
         self.view_menu = tk.OptionMenu(bar, self.view_var, *[l for l, _ in VIEWS],
@@ -238,6 +289,7 @@ class ClasseurApp(_BaseTk):
     def _build_main(self):
         pane = ttk.PanedWindow(self, orient="horizontal")
         pane.pack(fill="both", expand=True, padx=6, pady=4)
+        self.main_pane = pane
         left = ttk.Frame(pane)
         pane.add(left, weight=1)
         ttk.Label(left, text="Mes classeurs et dossiers", style="Gros.TLabel").pack(anchor="w", padx=4, pady=(0, 4))
@@ -278,7 +330,7 @@ class ClasseurApp(_BaseTk):
         ttk.Button(btns, text="Rafraîchir les étiquettes", command=self._reload_tags).pack(side="left", padx=2)
         list_frame = ttk.Frame(top)
         list_frame.pack(fill="both", expand=True, padx=4, pady=4)
-        self.docs = ttk.Treeview(list_frame, selectmode="browse")
+        self.docs = ttk.Treeview(list_frame, selectmode="extended")
         sb2 = ttk.Scrollbar(list_frame, orient="vertical", command=self.docs.yview)
         self.docs.configure(yscrollcommand=sb2.set)
         self.docs.pack(side="left", fill="both", expand=True)
@@ -336,6 +388,7 @@ class ClasseurApp(_BaseTk):
         self.bind("<Control-o>", lambda e: self.cmd_add_files())
         self.bind("<Control-q>", lambda e: self._on_close())
         self.bind("<F5>", lambda e: self.refresh_all())
+        self.bind("<F1>", lambda e: self.toggle_help())
         self.tree.bind("<Delete>", lambda e: self.cmd_delete_node())
         self.docs.bind("<Delete>", lambda e: self.cmd_delete_doc())
         self.tree.bind("<F2>", lambda e: self.cmd_rename_node())
@@ -366,8 +419,24 @@ class ClasseurApp(_BaseTk):
 
     def apply_theme(self):
         dark = self.theme == "sombre"
+        contrast = self.theme == "contraste"
         s = self.style
-        if dark:
+        if contrast:
+            bg, fg, field, sel = "#000000", "#ffff00", "#000000", "#ffff00"
+            self.configure(bg=bg)
+            for st in ("TFrame", "TLabelframe"):
+                s.configure(st, background=bg)
+            s.configure("TLabel", background=bg, foreground=fg)
+            s.configure("TButton", background=field, foreground=fg)
+            s.configure("TEntry", fieldbackground=field, foreground=fg)
+            s.configure("TCombobox", fieldbackground=field, foreground=fg)
+            s.configure("Treeview", background=field, fieldbackground=field, foreground=fg)
+            s.configure("Treeview.Heading", background=bg, foreground=fg)
+            for w in (self.txt_preview, self.txt_notes, self.help_text):
+                w.configure(bg=field, fg=fg, insertbackground=fg)
+            for m in self._menus:
+                m.configure(bg=field, fg=fg, activebackground=sel, activeforeground="#000000")
+        elif dark:
             bg, fg, field, sel = "#2b2b2b", "#e8e8e8", "#3c3c3c", "#264f78"
             self.configure(bg=bg)
             for st in ("TFrame", "TLabelframe"):
@@ -379,7 +448,7 @@ class ClasseurApp(_BaseTk):
             s.configure("Treeview", background=field, fieldbackground=field, foreground=fg)
             s.configure("Treeview.Heading", background=bg, foreground=fg)
             s.configure("Horizontal.TScale", background=bg)
-            for w in (self.txt_preview, self.txt_notes):
+            for w in (self.txt_preview, self.txt_notes, self.help_text):
                 w.configure(bg=field, fg=fg, insertbackground=fg)
             for m in self._menus:
                 m.configure(bg=field, fg=fg, activebackground=sel, activeforeground=fg)
@@ -392,7 +461,7 @@ class ClasseurApp(_BaseTk):
             s.configure("TCombobox", fieldbackground="", foreground="")
             s.configure("Treeview", background="", fieldbackground="", foreground="")
             s.configure("Treeview.Heading", background="", foreground="")
-            for w in (self.txt_preview, self.txt_notes):
+            for w in (self.txt_preview, self.txt_notes, self.help_text):
                 w.configure(bg="white", fg="black", insertbackground="black")
             for m in self._menus:
                 m.configure(bg="", fg="", activebackground="", activeforeground="")
@@ -540,6 +609,19 @@ class ClasseurApp(_BaseTk):
             doc["name"], format_size(doc["size"]), format_date(doc["file_date"]),
             "Oui" if doc["analyse_ok"] else "—", (doc["notes"] or "")[:60]))
 
+    def _on_history_pick(self, _event):
+        v = self.combo_hist.get()
+        if v:
+            self.entry_search.delete(0, "end")
+            self.entry_search.insert(0, v)
+            self.cmd_search()
+
+    def _push_history(self, q):
+        hist = [h for h in (self.cfg.get("search_history") or []) if h != q]
+        hist.insert(0, q)
+        self.cfg["search_history"] = hist[:10]
+        self.combo_hist["values"] = self.cfg["search_history"]
+
     def cmd_search(self):
         q = self.entry_search.get().strip()
         if q.startswith("un nom de document"):
@@ -547,6 +629,7 @@ class ClasseurApp(_BaseTk):
         if not q:
             self.reset_view()
             return
+        self._push_history(q)
         self.mode = "search"
         self._set_doc_columns("search")
         self.docs.delete(*self.docs.get_children())
@@ -652,6 +735,15 @@ class ClasseurApp(_BaseTk):
         if iid.isdigit():
             return int(iid)
         return None
+
+    def _selected_docs(self):
+        out = []
+        for iid in self.docs.selection():
+            if iid.startswith("d"):
+                out.append(int(iid[1:]))
+            elif iid.isdigit():
+                out.append(int(iid))
+        return out
 
     def cmd_new_classeur(self):
         dlg = NodeDialog(self, "Nouveau classeur", initial_color="#3b82f6", initial_shape="Classique")
@@ -813,18 +905,38 @@ class ClasseurApp(_BaseTk):
         open_path(self.vault.document_abs_path(doc))
 
     def cmd_analyze_doc(self):
-        doc_id = self._selected_doc()
-        if not doc_id and self.current_doc:
-            doc_id = self.current_doc
-        if not doc_id:
+        doc_ids = self._selected_docs() or ([self.current_doc] if self.current_doc else [])
+        if not doc_ids:
             return
-        self.job_queue.put(("analyze", doc_id))
-        self.set_status("Extraction du texte en cours…")
+        for doc_id in doc_ids:
+            self.job_queue.put(("analyze", doc_id))
+        self.set_status("Extraction du texte en cours (%d document(s))…" % len(doc_ids))
 
     def cmd_delete_doc(self):
-        doc_id = self._selected_doc()
-        if not doc_id:
+        doc_ids = self._selected_docs()
+        if not doc_ids:
             return
+        if len(doc_ids) > 1:
+            if self.vault.document_in_trash(doc_ids[0]):
+                if not messagebox.askyesno("Supprimer définitivement",
+                                           "Supprimer définitivement %d documents du disque ?\nCette action est irréversible." % len(doc_ids)):
+                    return
+                for doc_id in doc_ids:
+                    self.vault.delete_document(doc_id)
+                self.set_status("%d documents supprimés définitivement." % len(doc_ids))
+            else:
+                if not messagebox.askyesno("Corbeille", "Mettre %d documents à la corbeille ?" % len(doc_ids)):
+                    return
+                for doc_id in doc_ids:
+                    self.vault.trash_document(doc_id)
+                self.set_status("%d documents mis à la corbeille." % len(doc_ids))
+            if self.current_doc in doc_ids:
+                self.current_doc = None
+                self._show_doc_empty()
+            self.refresh_docs()
+            self._reload_tags()
+            return
+        doc_id = doc_ids[0]
         doc = self.db.get_document(doc_id)
         if self.vault.document_in_trash(doc_id):
             if not messagebox.askyesno("Supprimer définitivement",
@@ -979,12 +1091,14 @@ class ClasseurApp(_BaseTk):
         self.refresh_docs()
 
     def cmd_move_doc_dialog(self):
-        doc_id = self._selected_doc()
-        if not doc_id:
+        doc_ids = self._selected_docs()
+        if not doc_ids:
             return
-        node_id = self._pick_node("Déplacer le document vers…")
+        node_id = self._pick_node("Déplacer %d document(s) vers…" % len(doc_ids))
         if node_id:
-            self._move_doc_to(doc_id, node_id)
+            for doc_id in doc_ids:
+                self._move_doc_to(doc_id, node_id)
+            self.set_status("%d document(s) déplacé(s)." % len(doc_ids))
 
     def _pick_node(self, title):
         win = tk.Toplevel(self)
@@ -1210,6 +1324,129 @@ class ClasseurApp(_BaseTk):
         save_config(self.cfg)
         self.set_status("Verrouillage retiré.")
 
+    def cmd_search_advanced(self):
+        win = tk.Toplevel(self)
+        win.title("Recherche avancée")
+        win.transient(self)
+        win.resizable(False, False)
+        result = {"ok": False}
+        ttk.Label(win, text="Texte recherché :").grid(row=0, column=0, sticky="w", padx=10, pady=6)
+        e_q = ttk.Entry(win, width=34)
+        e_q.insert(0, self.entry_search.get() if not self.entry_search.get().startswith("un nom") else "")
+        e_q.grid(row=0, column=1, padx=10, pady=6)
+        ttk.Label(win, text="Type de fichier :").grid(row=1, column=0, sticky="w", padx=10, pady=6)
+        c_ext = ttk.Combobox(win, state="readonly", width=31, values=["Tous les types"] + list_extensions(self.db))
+        c_ext.set("Tous les types")
+        c_ext.grid(row=1, column=1, padx=10, pady=6)
+        ttk.Label(win, text="Période :").grid(row=2, column=0, sticky="w", padx=10, pady=6)
+        c_per = ttk.Combobox(win, state="readonly", width=31, values=[p[0] for p in PERIODS])
+        c_per.set(PERIODS[0][0])
+        c_per.grid(row=2, column=1, padx=10, pady=6)
+
+        def _ok():
+            result["ok"] = True
+            result["q"] = e_q.get().strip()
+            result["ext"] = None if c_ext.get() == "Tous les types" else c_ext.get()
+            days = dict((p[0], p[1]) for p in PERIODS)[c_per.get()]
+            result["since"] = None
+            if days:
+                from datetime import datetime, timedelta, timezone
+                result["since"] = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+            win.destroy()
+
+        ttk.Button(win, text="Rechercher", command=_ok).grid(row=3, column=0, padx=10, pady=10)
+        ttk.Button(win, text="Annuler", command=win.destroy).grid(row=3, column=1, padx=10, pady=10)
+        win.grab_set()
+        win.wait_window()
+        if not result.get("ok"):
+            return
+        q = result["q"]
+        if q:
+            self._push_history(q)
+            self.entry_search.delete(0, "end")
+            self.entry_search.insert(0, q)
+        self.mode = "search"
+        self._set_doc_columns("search")
+        self.docs.delete(*self.docs.get_children())
+        docs = search_documents(self.db, q or "a", ext=result["ext"], since=result["since"]) if q else []
+        if not q:
+            docs = self.db.query(
+                "SELECT d.id, d.name, d.ext, d.size, d.file_date, d.added_at, d.notes, d.analyse_ok, d.tags,"
+                " d.node_id, n.name AS node_name, n.relpath AS node_relpath, '' AS extrait"
+                " FROM documents d JOIN nodes n ON n.id = d.node_id WHERE 1=1"
+                + (" AND d.ext = '%s'" % result["ext"] if result["ext"] else "")
+                + (" AND d.file_date >= '%s'" % result["since"] if result["since"] else "")
+                + " ORDER BY d.file_date DESC LIMIT 300")
+        nodes = search_nodes(self.db, q) if q else []
+        for node in nodes:
+            iid = "n%d" % node["id"]
+            parent = self.db.get_node(node["parent_id"]) if node["parent_id"] else None
+            self.docs.insert("", "end", iid=iid, values=(
+                "Dossier", node["name"], (parent["name"] + " / ") if parent else "(racine)",
+                format_date(node["updated_at"]), ""))
+        for doc in docs:
+            iid = "d%d" % doc["id"]
+            self.docs.insert("", "end", iid=iid, values=(
+                "Document", doc["name"], doc["node_name"] + " / " + doc["name"],
+                format_date(doc["file_date"]), (doc["extrait"] or "")[:120] if "extrait" in doc.keys() else ""))
+        self.lbl_path.configure(text="Recherche avancée : %d document(s), %d dossier(s)" % (len(docs), len(nodes)))
+        self.set_status("Recherche terminée.")
+
+    def cmd_export_csv(self):
+        out = filedialog.asksaveasfilename(title="Exporter la liste des documents (CSV)",
+                                           defaultextension=".csv", initialfile="liste-documents.csv",
+                                           filetypes=[("CSV (Excel)", "*.csv")])
+        if not out:
+            return
+        n = self.db.export_index_csv(out)
+        self.set_status("Export CSV terminé : %d documents dans %s" % (n, out))
+        if messagebox.askyesno("Export terminé", "Export terminé : %d documents.\nOuvrir le dossier ?" % n):
+            open_path(Path(out).parent)
+
+    def cmd_integrity(self):
+        self.job_queue.put(("integrity",))
+        self.set_status("Vérification de l'intégrité en cours…")
+
+    def cmd_options(self):
+        win = tk.Toplevel(self)
+        win.title("Options")
+        win.transient(self)
+        win.resizable(False, False)
+        ttk.Label(win, text="Sauvegarde automatique", style="Gros.TLabel").grid(row=0, column=0, columnspan=3, sticky="w", padx=10, pady=(8, 2))
+        v_enabled = tk.BooleanVar(value=bool(self.cfg.get("backup_enabled", True)))
+        ttk.Checkbutton(win, text="Activer la sauvegarde automatique", variable=v_enabled).grid(row=1, column=0, columnspan=3, sticky="w", padx=10)
+        ttk.Label(win, text="Toutes les").grid(row=2, column=0, sticky="e", padx=10, pady=4)
+        v_min = tk.IntVar(value=int(self.cfg.get("backup_minutes", 10) or 10))
+        tk.Spinbox(win, from_=1, to=1440, textvariable=v_min, width=6).grid(row=2, column=1, sticky="w", pady=4)
+        ttk.Label(win, text="minutes (défaut : 10)").grid(row=2, column=2, sticky="w", padx=4, pady=4)
+        ttk.Label(win, text="Conserver").grid(row=3, column=0, sticky="e", padx=10, pady=4)
+        v_keep = tk.IntVar(value=int(self.cfg.get("backup_keep", 10) or 10))
+        tk.Spinbox(win, from_=1, to=100, textvariable=v_keep, width=6).grid(row=3, column=1, sticky="w", pady=4)
+        ttk.Label(win, text="sauvegardes").grid(row=3, column=2, sticky="w", padx=4, pady=4)
+        ttk.Button(win, text="Sauvegarder maintenant", command=lambda: self.job_queue.put(("backup",))).grid(row=4, column=0, columnspan=2, sticky="w", padx=10, pady=6)
+        ttk.Button(win, text="Ouvrir le dossier des sauvegardes",
+                   command=lambda: open_path(backup.backup_root_dir(cfgmod.config_dir()))).grid(row=4, column=2, sticky="e", padx=10, pady=6)
+        ttk.Separator(win, orient="horizontal").grid(row=5, column=0, columnspan=3, sticky="ew", padx=10, pady=8)
+        ttk.Label(win, text="Corbeille", style="Gros.TLabel").grid(row=6, column=0, columnspan=3, sticky="w", padx=10, pady=(2, 2))
+        ttk.Label(win, text="Vider automatiquement après").grid(row=7, column=0, sticky="e", padx=10, pady=4)
+        v_days = tk.IntVar(value=int(self.cfg.get("trash_days", 30) or 0))
+        tk.Spinbox(win, from_=0, to=365, textvariable=v_days, width=6).grid(row=7, column=1, sticky="w", pady=4)
+        ttk.Label(win, text="jours (0 = jamais)").grid(row=7, column=2, sticky="w", padx=4, pady=4)
+
+        def _ok():
+            self.cfg["backup_enabled"] = bool(v_enabled.get())
+            self.cfg["backup_minutes"] = max(1, int(v_min.get()))
+            self.cfg["backup_keep"] = max(1, int(v_keep.get()))
+            self.cfg["trash_days"] = max(0, int(v_days.get()))
+            save_config(self.cfg)
+            self._schedule_backup()
+            win.destroy()
+
+        ttk.Button(win, text="OK", command=_ok).grid(row=8, column=0, padx=10, pady=10)
+        ttk.Button(win, text="Annuler", command=win.destroy).grid(row=8, column=1, padx=10, pady=10)
+        win.grab_set()
+        win.wait_window()
+
     def cmd_guide(self):
         win = tk.Toplevel(self)
         win.title("Guide rapide")
@@ -1252,13 +1489,17 @@ class ClasseurApp(_BaseTk):
                     node_id, paths = job[1], job[2]
                     ids = []
                     dups = []
+                    suggestions = []
                     for i, p in enumerate(paths, 1):
                         self.result_queue.put(("progress", i, len(paths), Path(p).name))
                         doc = self.vault.import_file(node_id, p)
                         ids.append(int(doc["id"]))
                         for dup in self.db.find_duplicate(doc["sha256"], doc["size"], exclude_id=doc["id"]):
                             dups.append((doc["name"], dup["name"], dup["node_name"]))
-                    self.result_queue.put(("import_done", node_id, len(ids), 0, ids, dups))
+                        sugg = suggest_node_for(self.db, doc)
+                        if sugg is not None and int(sugg["id"]) != node_id:
+                            suggestions.append((int(doc["id"]), int(sugg["id"]), sugg["name"]))
+                    self.result_queue.put(("import_done", node_id, len(ids), 0, ids, dups, suggestions))
                 elif kind == "import_tree":
                     node_id, path = job[1], job[2]
 
@@ -1270,13 +1511,35 @@ class ClasseurApp(_BaseTk):
                     ph = ",".join("?" * len(node_ids))
                     ids = [int(r["id"]) for r in self.db.query(
                         "SELECT id FROM documents WHERE node_id IN (%s)" % ph, node_ids)]
-                    self.result_queue.put(("import_done", node_id, done, skipped, ids, []))
+                    self.result_queue.put(("import_done", node_id, done, skipped, ids, [], []))
                 elif kind == "preview":
                     doc = self.db.get_document(job[1])
                     img = None
                     if doc is not None:
                         img = preview.document_preview(self.vault.document_abs_path(doc), self.cache)
                     self.result_queue.put(("preview_done", job[1], img))
+                elif kind == "backup":
+                    dest = backup.do_backup(
+                        self.vault.root, self.db.path,
+                        backup.backup_root_dir(cfgmod.config_dir()),
+                        keep=int(self.cfg.get("backup_keep", 10) or 10),
+                    )
+                    self.result_queue.put(("backup_done", str(dest)))
+                elif kind == "integrity":
+                    total = 0
+                    bad = []
+                    for doc in self.db.list_hashed_documents():
+                        total += 1
+                        p = self.vault.root / doc["relpath"]
+                        if not os.path.exists(str(p)):
+                            bad.append((doc["name"], "fichier absent"))
+                            continue
+                        try:
+                            if sha256_file(p) != doc["sha256"]:
+                                bad.append((doc["name"], "contenu modifié"))
+                        except OSError:
+                            bad.append((doc["name"], "illisible"))
+                    self.result_queue.put(("integrity_done", total, bad))
             except Exception as exc:
                 self.result_queue.put(("error", kind, str(exc)))
 
@@ -1288,7 +1551,7 @@ class ClasseurApp(_BaseTk):
                 if kind == "progress":
                     self.set_status("Import en cours : %d/%d — %s" % (msg[1], msg[2], msg[3]))
                 elif kind == "import_done":
-                    node_id, done, skipped, ids, dups = msg[1], msg[2], msg[3], msg[4], msg[5]
+                    node_id, done, skipped, ids, dups, sugg = msg[1], msg[2], msg[3], msg[4], msg[5], msg[6]
                     self.set_status("Import terminé : %d fichier(s)%s." % (done, ", %d ignoré(s) (trop profond)" % skipped if skipped else ""))
                     for doc_id in ids:
                         self.job_queue.put(("analyze", doc_id))
@@ -1296,9 +1559,29 @@ class ClasseurApp(_BaseTk):
                         detail = "\n".join("• « %s » ressemble à « %s » (dans %s)" % d for d in dups[:10])
                         messagebox.showinfo("Doublons détectés",
                                             "%d doublon(s) détecté(s) (même contenu) :\n%s" % (len(dups), detail))
+                    if sugg:
+                        by_node = {}
+                        for doc_id, nid, nname in sugg:
+                            by_node.setdefault((nid, nname), []).append(doc_id)
+                        for (nid, nname), doc_ids in by_node.items():
+                            if messagebox.askyesno("Suggestion de classement",
+                                                   "Déplacer %d fichier(s) vers le dossier « %s » ?" % (len(doc_ids), nname)):
+                                for doc_id in doc_ids:
+                                    self._move_doc_to(doc_id, nid)
                     self.refresh_tree()
                     self._reload_tags()
                     self.open_node(node_id)
+                elif kind == "backup_done":
+                    self.set_status("Sauvegarde automatique effectuée : %s" % msg[1])
+                elif kind == "integrity_done":
+                    total, bad = msg[1], msg[2]
+                    if bad:
+                        detail = "\n".join("• %s : %s" % b for b in bad[:10])
+                        messagebox.showwarning("Vérification d'intégrité",
+                                               "%d fichier(s) sur %d vérifiés posent problème :\n%s" % (len(bad), total, detail))
+                    else:
+                        messagebox.showinfo("Vérification d'intégrité",
+                                            "Tous les fichiers sont intacts (%d vérifiés)." % total)
                 elif kind == "preview_done":
                     if msg[1] == self.current_doc and msg[2]:
                         try:
@@ -1373,10 +1656,24 @@ ACCESSIBILITÉ
 - En bas à droite, le curseur « Taille du texte » grossit toutes les lettres
   (de 70 % à 200 %).
 
+SAUVEGARDE AUTOMATIQUE
+- Fichier → Options : copie horodatée de tout le classeur toutes les
+  10 minutes par défaut (modifiable), dans le dossier « sauvegardes ».
+
+RECHERCHE AVANCÉE
+- Bouton « Avancée… » : filtrez par type de fichier et par période.
+- L'historique des 10 dernières recherches est à côté de la barre.
+
+INTÉGRITÉ
+- Fichier → « Vérifier l'intégrité des fichiers… » : revérifie chaque
+  fichier grâce à son empreinte et signale ceux qui ont changé.
+
 ASTUCES
+- F1 : afficher/masquer le volet d'aide à droite.
 - Ctrl+F : aller à la recherche.  F5 : actualiser.  Suppr : mettre à la
-  corbeille le document sélectionné.  F2 : renommer le dossier sélectionné.
+  corbeille.  F2 : renommer le dossier sélectionné.
 - Glissez un document de la liste sur un dossier de l'arbre pour le déplacer.
+- Ctrl+clic dans la liste : sélectionner plusieurs documents d'un coup.
 """
 
 
