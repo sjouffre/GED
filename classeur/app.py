@@ -6,19 +6,29 @@ import queue
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import colorchooser, filedialog, messagebox, ttk
+from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 
-from . import __version__, ocr, preview
+from . import __version__, coffre, ocr, preview
 from .config import MAX_ZOOM, MIN_ZOOM, cache_dir as default_cache_dir, db_path, load_config, save_config
 from .db import GedDB
 from .icons import PALETTE, SHAPES, folder_png_bytes
 from .search import format_date, format_size, list_children, recent_nodes, search_documents, search_nodes
-from .vault import MAX_DEPTH, BadTypeError, DepthError, DuplicateNameError, Vault, VaultError, open_path
+from .vault import MAX_DEPTH, BadTypeError, DepthError, DuplicateNameError, Vault, VaultError, open_path, print_file
+
+try:
+    from tkinterdnd2 import DND_FILES, TkinterDnD
+
+    _BaseTk = TkinterDnD.Tk
+    _HAS_DND = True
+except Exception:
+    _BaseTk = tk.Tk
+    _HAS_DND = False
 
 FONT_FAMILY = "Segoe UI" if platform.system() == "Windows" else "DejaVu Sans"
 
-VIEWS = [("Par nom (A → Z)", "nom"), ("Par date", "date"), ("15 derniers dossiers ouverts", "recents")]
+VIEWS = [("Par nom (A → Z)", "nom"), ("Par date", "date"), ("15 derniers dossiers ouverts", "recents"), ("Corbeille", "corbeille")]
 DOC_SORTS = [("Par date", "date"), ("Par nom (A → Z)", "nom")]
+THEMES = [("Clair", "clair"), ("Sombre", "sombre")]
 
 COMMON_EXTS = [
     "*.pdf", "*.docx", "*.doc", "*.odt", "*.ods", "*.odp", "*.pptx", "*.xlsx",
@@ -83,14 +93,14 @@ class NodeDialog(tk.Toplevel):
         self.destroy()
 
 
-def ask_text(parent, title, label, initial=""):
+def ask_text(parent, title, label, initial="", show=None):
     win = tk.Toplevel(parent)
     win.title(title)
     win.transient(parent)
     win.resizable(False, False)
     result = {"value": None}
     ttk.Label(win, text=label).grid(row=0, column=0, columnspan=2, padx=10, pady=8, sticky="w")
-    entry = ttk.Entry(win, width=36)
+    entry = ttk.Entry(win, width=36, show=show or "")
     entry.insert(0, initial)
     entry.grid(row=1, column=0, columnspan=2, padx=10, pady=4)
     ttk.Button(win, text="OK", command=lambda: _ok()).grid(row=2, column=0, padx=10, pady=8)
@@ -107,7 +117,7 @@ def ask_text(parent, title, label, initial=""):
     return result["value"]
 
 
-class ClasseurApp(tk.Tk):
+class ClasseurApp(_BaseTk):
     def __init__(self, cfg, db: GedDB, vault_root: Path, cache: Path):
         super().__init__()
         self.cfg = cfg
@@ -121,6 +131,9 @@ class ClasseurApp(tk.Tk):
         self.current_node = None
         self.current_doc = None
         self.mode = "browse"
+        self.theme = cfg.get("theme", "clair")
+        self.tag_filter = None
+        self._drag_doc = None
         self._icons = {}
         self._iid_node = {}
         self._preview_img = None
@@ -140,7 +153,14 @@ class ClasseurApp(tk.Tk):
         self._build_main()
         self._build_statusbar()
         self.apply_zoom()
+        self.apply_theme()
         self._bind_keys()
+        if _HAS_DND:
+            try:
+                self.drop_target_register(DND_FILES)
+                self.dnd_bind("<<Drop>>", self._on_os_drop)
+            except Exception:
+                pass
         self.vault.write_welcome()
         self.refresh_tree()
         last = cfg.get("last_node")
@@ -166,6 +186,12 @@ class ClasseurApp(tk.Tk):
         m_fichier.add_separator()
         m_fichier.add_command(label="Ouvrir le dossier de stockage", command=lambda: open_path(self.vault.root))
         m_fichier.add_separator()
+        m_fichier.add_command(label="Créer un coffre chiffré (AES-256)…", command=self.cmd_coffre_create)
+        m_fichier.add_command(label="Restaurer depuis un coffre chiffré…", command=self.cmd_coffre_restore)
+        m_fichier.add_separator()
+        m_fichier.add_command(label="Verrouiller l'accès par mot de passe…", command=self.cmd_lock_set)
+        m_fichier.add_command(label="Retirer le verrouillage", command=self.cmd_lock_remove)
+        m_fichier.add_separator()
         m_fichier.add_command(label="Quitter", accelerator="Ctrl+Q", command=self._on_close)
         menubar.add_cascade(label="Fichier", menu=m_fichier)
         m_aff = tk.Menu(menubar, tearoff=0)
@@ -174,6 +200,12 @@ class ClasseurApp(tk.Tk):
             m_aff.add_radiobutton(label=label, variable=self.view_var, value=label,
                                   command=lambda k=key: self.set_sort_mode(k))
         m_aff.add_separator()
+        self.theme_var = tk.StringVar(value=dict(THEMES)[self.theme])
+        for label, key in THEMES:
+            m_aff.add_radiobutton(label="Thème " + label.lower(), variable=self.theme_var, value=label,
+                                  command=lambda k=key: self.set_theme(k))
+        m_aff.add_separator()
+        m_aff.add_command(label="Statistiques…", command=self.cmd_stats)
         m_aff.add_command(label="Actualiser", accelerator="F5", command=self.refresh_all)
         menubar.add_cascade(label="Affichage", menu=m_aff)
         m_aide = tk.Menu(menubar, tearoff=0)
@@ -230,6 +262,7 @@ class ClasseurApp(tk.Tk):
         ttk.Button(btns, text="Ajouter des fichiers…", command=self.cmd_add_files).pack(side="left", padx=2)
         ttk.Button(btns, text="Ajouter un dossier…", command=self.cmd_add_folder).pack(side="left", padx=2)
         ttk.Button(btns, text="Ouvrir", command=self.cmd_open_doc).pack(side="left", padx=2)
+        ttk.Button(btns, text="Imprimer…", command=self.cmd_print).pack(side="left", padx=2)
         ttk.Button(btns, text="Extraire le texte", command=self.cmd_analyze_doc).pack(side="left", padx=2)
         ttk.Button(btns, text="Supprimer", command=self.cmd_delete_doc).pack(side="left", padx=2)
         ttk.Label(btns, text="  Trier :").pack(side="left", padx=(14, 2))
@@ -237,6 +270,12 @@ class ClasseurApp(tk.Tk):
         om = tk.OptionMenu(btns, self.doc_sort_var, *[l for l, _ in DOC_SORTS],
                            command=lambda _v: self.set_doc_sort(dict(DOC_SORTS)[self.doc_sort_var.get()]))
         om.pack(side="left")
+        ttk.Label(btns, text="  Étiquette :").pack(side="left", padx=(14, 2))
+        self.tag_var = tk.StringVar(value="Toutes")
+        self.combo_tags = ttk.Combobox(btns, textvariable=self.tag_var, state="readonly", width=16)
+        self.combo_tags.pack(side="left")
+        self.combo_tags.bind("<<ComboboxSelected>>", lambda e: self._on_tag_filter())
+        ttk.Button(btns, text="Rafraîchir les étiquettes", command=self._reload_tags).pack(side="left", padx=2)
         list_frame = ttk.Frame(top)
         list_frame.pack(fill="both", expand=True, padx=4, pady=4)
         self.docs = ttk.Treeview(list_frame, selectmode="browse")
@@ -246,6 +285,9 @@ class ClasseurApp(tk.Tk):
         sb2.pack(side="right", fill="y")
         self.docs.bind("<<TreeviewSelect>>", self._on_doc_select)
         self.docs.bind("<Double-1>", self._on_doc_double)
+        self.docs.bind("<ButtonPress-1>", self._drag_start)
+        self.docs.bind("<B1-Motion>", self._drag_motion)
+        self.docs.bind("<ButtonRelease-1>", self._drag_release)
         self.docs_menu = tk.Menu(self, tearoff=0)
         self.docs.bind("<Button-3>", self._docs_popup)
         bottom = ttk.Frame(right)
@@ -263,8 +305,12 @@ class ClasseurApp(tk.Tk):
         ttk.Label(rightpane, text="Note personnelle (elle sera retrouvée par la recherche) :").pack(anchor="w", pady=(4, 0))
         self.txt_notes = tk.Text(rightpane, wrap="word", height=3)
         self.txt_notes.pack(fill="x")
-        ttk.Button(rightpane, text="Enregistrer la note", command=self.cmd_save_note).pack(anchor="w", pady=4)
+        ttk.Label(rightpane, text="Étiquettes (séparées par des virgules, ex. : impôt, urgent) :").pack(anchor="w", pady=(4, 0))
+        self.entry_tags = ttk.Entry(rightpane)
+        self.entry_tags.pack(fill="x")
+        ttk.Button(rightpane, text="Enregistrer la note et les étiquettes", command=self.cmd_save_note).pack(anchor="w", pady=4)
         self._set_doc_columns("browse")
+        self._reload_tags()
 
     def _build_statusbar(self):
         bar = ttk.Frame(self)
@@ -313,6 +359,45 @@ class ClasseurApp(tk.Tk):
     def _on_scale(self, value):
         self.set_zoom(float(value) / 100.0)
 
+    def set_theme(self, theme):
+        self.theme = theme
+        self.cfg["theme"] = theme
+        self.apply_theme()
+
+    def apply_theme(self):
+        dark = self.theme == "sombre"
+        s = self.style
+        if dark:
+            bg, fg, field, sel = "#2b2b2b", "#e8e8e8", "#3c3c3c", "#264f78"
+            self.configure(bg=bg)
+            for st in ("TFrame", "TLabelframe"):
+                s.configure(st, background=bg)
+            s.configure("TLabel", background=bg, foreground=fg)
+            s.configure("TButton", background=field, foreground=fg)
+            s.configure("TEntry", fieldbackground=field, foreground=fg)
+            s.configure("TCombobox", fieldbackground=field, foreground=fg)
+            s.configure("Treeview", background=field, fieldbackground=field, foreground=fg)
+            s.configure("Treeview.Heading", background=bg, foreground=fg)
+            s.configure("Horizontal.TScale", background=bg)
+            for w in (self.txt_preview, self.txt_notes):
+                w.configure(bg=field, fg=fg, insertbackground=fg)
+            for m in self._menus:
+                m.configure(bg=field, fg=fg, activebackground=sel, activeforeground=fg)
+        else:
+            self.configure(bg="")
+            s.configure("TFrame", background="")
+            s.configure("TLabel", background="", foreground="")
+            s.configure("TButton", background="", foreground="")
+            s.configure("TEntry", fieldbackground="", foreground="")
+            s.configure("TCombobox", fieldbackground="", foreground="")
+            s.configure("Treeview", background="", fieldbackground="", foreground="")
+            s.configure("Treeview.Heading", background="", foreground="")
+            for w in (self.txt_preview, self.txt_notes):
+                w.configure(bg="white", fg="black", insertbackground="black")
+            for m in self._menus:
+                m.configure(bg="", fg="", activebackground="", activeforeground="")
+        self.apply_zoom()
+
     def apply_zoom(self):
         z = self.zoom
         fam = FONT_FAMILY
@@ -337,9 +422,9 @@ class ClasseurApp(tk.Tk):
     def _set_doc_columns(self, mode, keep_widths=False):
         z = self.zoom
         if mode == "search":
-            cols = ("quoi", "nom", "detail", "date")
-            heads = ("", "Nom", "Emplacement", "Date")
-            widths = (70, 300, 260, 110)
+            cols = ("quoi", "nom", "detail", "date", "extrait")
+            heads = ("", "Nom", "Emplacement", "Date", "Extrait du texte")
+            widths = (70, 260, 220, 100, 260)
         else:
             cols = ("nom", "taille", "date", "indexe", "notes")
             heads = ("Nom du document", "Taille", "Modifié le", "Texte extrait", "Note")
@@ -371,6 +456,8 @@ class ClasseurApp(tk.Tk):
         self._iid_node = {}
         if self.sort_mode == "recents":
             for node in recent_nodes(self.db, 15):
+                if node["hidden"]:
+                    continue
                 iid = "r%d" % node["id"]
                 self._iid_node[iid] = node["id"]
                 self.tree.insert("", "end", iid=iid, text=node["name"],
@@ -378,11 +465,24 @@ class ClasseurApp(tk.Tk):
             if not self.tree.get_children():
                 self.tree.insert("", "end", iid="vide", text="Aucun dossier ouvert récemment", tags=("vide",))
             return
+        if self.sort_mode == "corbeille":
+            trash_id = self.db.get_kv("trash_id")
+            if trash_id:
+                for node in list_children(self.db, int(trash_id), "nom"):
+                    iid = str(node["id"])
+                    self._iid_node[iid] = node["id"]
+                    self.tree.insert("", "end", iid=iid, text=node["name"],
+                                     image=self.icon_for(node["color"], node["shape"]))
+            if not self.tree.get_children():
+                self.tree.insert("", "end", iid="vide", text="La corbeille est vide", tags=("vide",))
+            return
         self._insert_children(None)
 
     def _insert_children(self, parent_id):
         parent_iid = "" if parent_id is None else str(parent_id)
         for node in list_children(self.db, parent_id, self.sort_mode):
+            if node["hidden"]:
+                continue
             iid = str(node["id"])
             self._iid_node[iid] = node["id"]
             self.tree.insert(parent_iid, "end", iid=iid, text=node["name"],
@@ -421,8 +521,19 @@ class ClasseurApp(tk.Tk):
         self.docs.delete(*self.docs.get_children())
         if self.mode != "browse" or self.current_node is None:
             return
-        for doc in self.db.list_documents(self.current_node, self.doc_sort):
+        tag = None if self.tag_var.get() in ("Toutes", "") else self.tag_var.get()
+        for doc in self.db.list_documents(self.current_node, self.doc_sort, tag=tag):
             self._insert_doc_row(doc)
+
+    def _reload_tags(self):
+        values = ["Toutes"] + self.db.all_tags()
+        self.combo_tags["values"] = values
+        if self.tag_var.get() not in values:
+            self.tag_var.set("Toutes")
+
+    def _on_tag_filter(self):
+        self.tag_filter = None if self.tag_var.get() == "Toutes" else self.tag_var.get()
+        self.refresh_docs()
 
     def _insert_doc_row(self, doc):
         self.docs.insert("", "end", iid=str(doc["id"]), values=(
@@ -451,7 +562,8 @@ class ClasseurApp(tk.Tk):
         for doc in docs:
             iid = "d%d" % doc["id"]
             self.docs.insert("", "end", iid=iid, values=(
-                "Document", doc["name"], doc["node_name"] + " / " + doc["name"], format_date(doc["file_date"])))
+                "Document", doc["name"], doc["node_name"] + " / " + doc["name"],
+                format_date(doc["file_date"]), (doc["extrait"] or "")[:120] if "extrait" in doc.keys() else ""))
         self.lbl_path.configure(text='Résultats pour « %s » : %d document(s), %d dossier(s)' % (q, len(docs), len(nodes)))
         self.set_status("Recherche terminée.")
 
@@ -494,13 +606,20 @@ class ClasseurApp(tk.Tk):
     def _show_doc(self, doc):
         self.txt_notes.delete("1.0", "end")
         self.txt_notes.insert("1.0", doc["notes"] or "")
+        self.entry_tags.delete(0, "end")
+        self.entry_tags.insert(0, doc["tags"] or "")
         self._preview_img = None
         self.lbl_image.configure(image="")
         path = self.vault.document_abs_path(doc)
         ext = doc["ext"]
         img = None
-        if ext in (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".pdf", ".docx", ".doc", ".odt", ".ods", ".odp", ".pptx", ".xlsx"):
+        if ext in (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".pdf"):
             img = preview.document_preview(path, self.cache)
+        elif ext in (".docx", ".doc", ".odt", ".ods", ".odp", ".pptx", ".xlsx"):
+            img = preview.office_cached(path, self.cache)
+            if img is None:
+                self.set_status("Préparation de l'aperçu en arrière-plan…")
+                self.job_queue.put(("preview", doc["id"]))
         if img:
             try:
                 self._preview_img = tk.PhotoImage(file=img)
@@ -616,15 +735,51 @@ class ClasseurApp(tk.Tk):
         if not node_id:
             return
         node = self.db.get_node(node_id)
-        label = "le classeur" if node["type"] == "classeur" else "le dossier"
-        if not messagebox.askyesno("Supprimer", "Voulez-vous vraiment supprimer %s « %s » et tout ce qu'il contient ?" % (label, node["name"])):
-            return
-        self.vault.delete_node(node_id)
-        if self.current_node == node_id:
-            self.current_node = None
+        if self.vault.in_trash(node_id):
+            label = "le classeur" if node["type"] == "classeur" else "le dossier"
+            if not messagebox.askyesno("Supprimer définitivement",
+                                       "Supprimer définitivement %s « %s » et tout son contenu ?\nCette action est irréversible." % (label, node["name"])):
+                return
+            self.vault.delete_node(node_id)
+            if self.current_node == node_id:
+                self.current_node = None
+            self.set_status("Supprimé définitivement.")
+        else:
+            if not messagebox.askyesno("Corbeille",
+                                       "Mettre « %s » à la corbeille ?\nVous pourrez le restaurer ensuite." % node["name"]):
+                return
+            self.vault.trash_node(node_id)
+            if self.current_node == node_id:
+                self.current_node = None
+            self.set_status("Mis à la corbeille (menu Affichage → Corbeille pour restaurer).")
         self.refresh_tree()
         self.refresh_docs()
-        self.set_status("Supprimé.")
+
+    def cmd_restore_node(self):
+        node_id = self._selected_node()
+        if not node_id:
+            return
+        try:
+            self.vault.restore_node(node_id)
+        except (VaultError, DuplicateNameError, DepthError) as exc:
+            messagebox.showerror("Impossible de restaurer", str(exc))
+            return
+        self.refresh_tree()
+        self.set_status("Dossier restauré.")
+
+    def cmd_empty_trash(self):
+        trash_id = self.db.get_kv("trash_id")
+        if not trash_id:
+            return
+        if not messagebox.askyesno("Vider la corbeille", "Supprimer définitivement tout le contenu de la corbeille ?"):
+            return
+        for child in list_children(self.db, int(trash_id), "nom"):
+            self.vault.delete_node(int(child["id"]))
+        for doc in self.db.list_documents(int(trash_id)):
+            self.vault.delete_document(int(doc["id"]))
+        self.refresh_tree()
+        self.refresh_docs()
+        self.set_status("Corbeille vidée.")
 
     def cmd_add_files(self):
         if self.current_node is None:
@@ -671,25 +826,45 @@ class ClasseurApp(tk.Tk):
         if not doc_id:
             return
         doc = self.db.get_document(doc_id)
-        if not messagebox.askyesno("Supprimer", "Retirer « %s » du classeur ?\nLe fichier sera aussi supprimé du disque." % doc["name"]):
-            return
-        self.vault.delete_document(doc_id)
+        if self.vault.document_in_trash(doc_id):
+            if not messagebox.askyesno("Supprimer définitivement",
+                                       "Supprimer définitivement « %s » du disque ?\nCette action est irréversible." % doc["name"]):
+                return
+            self.vault.delete_document(doc_id)
+            self.set_status("Document supprimé définitivement.")
+        else:
+            if not messagebox.askyesno("Corbeille", "Mettre « %s » à la corbeille ?" % doc["name"]):
+                return
+            self.vault.trash_document(doc_id)
+            self.set_status("Mis à la corbeille.")
         if self.current_doc == doc_id:
             self.current_doc = None
             self._show_doc_empty()
         self.refresh_docs()
-        self.set_status("Document supprimé.")
+        self._reload_tags()
+
+    def cmd_restore_doc(self):
+        doc_id = self._selected_doc()
+        if not doc_id:
+            return
+        self.vault.restore_document(doc_id)
+        self.refresh_docs()
+        self._reload_tags()
+        self.set_status("Document restauré.")
 
     def cmd_save_note(self):
         doc_id = self._selected_doc() or self.current_doc
         if not doc_id:
             return
         self.db.update_notes(doc_id, self.txt_notes.get("1.0", "end").strip())
+        self.db.set_tags(doc_id, self.entry_tags.get())
         self.refresh_docs()
-        self.set_status("Note enregistrée : elle sera retrouvée par la recherche.")
+        self._reload_tags()
+        self.set_status("Note et étiquettes enregistrées : elles seront retrouvées par la recherche.")
 
     def _show_doc_empty(self):
         self.txt_notes.delete("1.0", "end")
+        self.entry_tags.delete(0, "end")
         self._preview_img = None
         self.lbl_image.configure(image="")
         self.txt_preview.configure(state="normal")
@@ -708,13 +883,20 @@ class ClasseurApp(tk.Tk):
                 menu.add_command(label="Nouveau classeur…", command=self.cmd_new_classeur)
                 menu.add_separator()
             if node:
-                menu.add_command(label="Nouveau sous-dossier…", command=self.cmd_new_dossier)
-                menu.add_command(label="Renommer…", command=self.cmd_rename_node)
-                menu.add_command(label="Changer la couleur…", command=lambda: self.cmd_change_style(True))
-                menu.add_command(label="Changer la forme…", command=lambda: self.cmd_change_style(False))
-                menu.add_command(label="Ouvrir dans l'explorateur", command=lambda: open_path(self.vault.node_abs_path(node)))
-                menu.add_separator()
-                menu.add_command(label="Supprimer…", command=self.cmd_delete_node)
+                in_trash = self.vault.in_trash(node_id)
+                if in_trash:
+                    menu.add_command(label="Restaurer à sa place d'origine", command=self.cmd_restore_node)
+                    menu.add_command(label="Supprimer définitivement…", command=self.cmd_delete_node)
+                else:
+                    menu.add_command(label="Nouveau sous-dossier…", command=self.cmd_new_dossier)
+                    menu.add_command(label="Renommer…", command=self.cmd_rename_node)
+                    menu.add_command(label="Changer la couleur…", command=lambda: self.cmd_change_style(True))
+                    menu.add_command(label="Changer la forme…", command=lambda: self.cmd_change_style(False))
+                    menu.add_command(label="Ouvrir dans l'explorateur", command=lambda: open_path(self.vault.node_abs_path(node)))
+                    menu.add_command(label="Exporter en ZIP…", command=self.cmd_export_zip)
+                    menu.add_command(label="Fusionner les PDF en un seul…", command=self.cmd_merge_pdf)
+                    menu.add_separator()
+                    menu.add_command(label="Mettre à la corbeille…", command=self.cmd_delete_node)
             else:
                 menu.add_command(label="Nouveau classeur…", command=self.cmd_new_classeur)
         else:
@@ -730,11 +912,303 @@ class ClasseurApp(tk.Tk):
             if iid.startswith("n"):
                 menu.add_command(label="Ouvrir ce dossier", command=lambda: self.open_node(int(iid[1:])))
             else:
-                menu.add_command(label="Ouvrir le fichier", command=self.cmd_open_doc)
-                menu.add_command(label="Ouvrir le dossier contenant", command=self.cmd_open_parent_folder)
-                menu.add_command(label="Extraire le texte (recherche)", command=self.cmd_analyze_doc)
-                menu.add_command(label="Supprimer du classeur…", command=self.cmd_delete_doc)
+                doc_id = int(iid[1:]) if iid.startswith("d") else int(iid)
+                if self.vault.document_in_trash(doc_id):
+                    menu.add_command(label="Restaurer à sa place d'origine", command=self.cmd_restore_doc)
+                    menu.add_command(label="Supprimer définitivement…", command=self.cmd_delete_doc)
+                else:
+                    menu.add_command(label="Ouvrir le fichier", command=self.cmd_open_doc)
+                    menu.add_command(label="Ouvrir le dossier contenant", command=self.cmd_open_parent_folder)
+                    menu.add_command(label="Imprimer avec aperçu…", command=self.cmd_print)
+                    menu.add_command(label="Extraire le texte (recherche)", command=self.cmd_analyze_doc)
+                    menu.add_separator()
+                    menu.add_command(label="Déplacer vers…", command=self.cmd_move_doc_dialog)
+                    menu.add_command(label="Mettre à la corbeille…", command=self.cmd_delete_doc)
         menu.tk_popup(event.x_root, event.y_root)
+
+    def _drag_start(self, event):
+        iid = self.docs.identify_row(event.y)
+        self._drag_doc = iid if iid and (iid.isdigit() or iid.startswith("d")) else None
+        self._drag_xy = (event.x, event.y)
+
+    def _drag_motion(self, event):
+        if self._drag_doc and self._drag_xy:
+            if abs(event.x - self._drag_xy[0]) + abs(event.y - self._drag_xy[1]) > 12:
+                self.set_status("Relâchez sur un dossier de l'arbre pour y déplacer le document.")
+
+    def _drag_release(self, event):
+        if not self._drag_doc:
+            return
+        doc_iid = self._drag_doc
+        self._drag_doc = None
+        w = self.winfo_containing(event.x_root, event.y_root)
+        if w is not None and str(w) == str(self.tree):
+            y = event.y_root - self.tree.winfo_rooty()
+            target = self.tree.identify_row(y)
+            node_id = self._iid_node.get(target)
+            if node_id:
+                doc_id = int(doc_iid[1:]) if doc_iid.startswith("d") else int(doc_iid)
+                self._move_doc_to(doc_id, node_id)
+
+    def _move_doc_to(self, doc_id, node_id):
+        import os as _os
+
+        from .vault import unique_file_name
+
+        doc = self.db.get_document(doc_id)
+        if doc is None or int(doc["node_id"]) == node_id:
+            return
+        node = self.db.get_node(node_id)
+        if node is None:
+            return
+        src = self.vault.document_abs_path(doc)
+        dest_dir = self.vault.node_abs_path(node)
+        _os.makedirs(str(dest_dir), exist_ok=True)
+        fs_name = unique_file_name(dest_dir, doc["name"])
+        dest = dest_dir / fs_name
+        try:
+            _os.rename(str(src), str(dest))
+        except OSError as exc:
+            messagebox.showerror("Déplacement impossible", str(exc))
+            return
+        self.db.execute(
+            "UPDATE documents SET node_id = ?, relpath = ? WHERE id = ?",
+            (node_id, node["relpath"] + "/" + fs_name, doc_id),
+        )
+        self.set_status("Document déplacé dans « %s »." % node["name"])
+        self.refresh_docs()
+
+    def cmd_move_doc_dialog(self):
+        doc_id = self._selected_doc()
+        if not doc_id:
+            return
+        node_id = self._pick_node("Déplacer le document vers…")
+        if node_id:
+            self._move_doc_to(doc_id, node_id)
+
+    def _pick_node(self, title):
+        win = tk.Toplevel(self)
+        win.title(title)
+        win.transient(self)
+        result = {"id": None}
+        tr = ttk.Treeview(win, height=16)
+        tr.pack(fill="both", expand=True, padx=8, pady=8)
+
+        def insert(parent_iid, parent_id):
+            for node in list_children(self.db, parent_id, "nom"):
+                if node["hidden"]:
+                    continue
+                iid = str(node["id"])
+                tr.insert(parent_iid, "end", iid=iid, text=node["name"])
+                insert(iid, node["id"])
+
+        insert("", None)
+
+        def _ok():
+            sel = tr.selection()
+            if sel:
+                result["id"] = int(sel[0])
+            win.destroy()
+
+        tr.bind("<Double-1>", lambda e: _ok())
+        ttk.Button(win, text="OK", command=_ok).pack(pady=6)
+        ttk.Button(win, text="Annuler", command=win.destroy).pack(pady=6)
+        win.grab_set()
+        win.wait_window()
+        return result["id"]
+
+    def _on_os_drop(self, event):
+        import re as _re
+
+        data = event.data or ""
+        paths = []
+        for m in _re.finditer(r"\{([^}]*)\}|(\S+)", data):
+            p = m.group(1) or m.group(2)
+            if p:
+                paths.append(p)
+        if not paths:
+            return
+        if self.current_node is None:
+            messagebox.showinfo("Choisissez un dossier", "Sélectionnez d'abord un dossier à gauche.")
+            return
+        self.job_queue.put(("import_files", self.current_node, paths))
+        self.set_status("Ajout de %d fichier(s) en cours…" % len(paths))
+
+    def cmd_print(self):
+        doc_id = self._selected_doc() or self.current_doc
+        if not doc_id:
+            return
+        doc = self.db.get_document(doc_id)
+        if doc is None:
+            return
+        path = self.vault.document_abs_path(doc)
+        win = tk.Toplevel(self)
+        win.title("Aperçu avant impression — %s" % doc["name"])
+        win.geometry("640x560")
+        ttk.Label(win, text="Aperçu avant impression : « %s »" % doc["name"], style="Gros.TLabel").pack(anchor="w", padx=10, pady=6)
+        body = ttk.Frame(win)
+        body.pack(fill="both", expand=True, padx=10, pady=4)
+        img = preview.document_preview(path, self.cache)
+        if img:
+            try:
+                self._print_img = tk.PhotoImage(file=img)
+                lbl = ttk.Label(body, image=self._print_img)
+                lbl.pack()
+            except tk.TclError:
+                img = None
+        if not img:
+            txt = tk.Text(body, wrap="word")
+            txt.pack(fill="both", expand=True)
+            content = preview.text_preview(path, 20000)
+            txt.insert("1.0", content or "(Aucun aperçu texte pour ce format : l'impression utilisera le logiciel par défaut.)")
+            txt.configure(state="disabled")
+        btns = ttk.Frame(win)
+        btns.pack(fill="x", padx=10, pady=8)
+        ttk.Button(btns, text="Imprimer…", command=lambda: print_file(path)).pack(side="left", padx=4)
+        ttk.Button(btns, text="Fermer", command=win.destroy).pack(side="left", padx=4)
+
+    def cmd_export_zip(self):
+        node_id = self._selected_node()
+        if not node_id:
+            return
+        node = self.db.get_node(node_id)
+        out = filedialog.asksaveasfilename(
+            title="Exporter en ZIP", defaultextension=".zip",
+            initialfile=(node["name"] or "export") + ".zip",
+            filetypes=[("Archive ZIP", "*.zip")])
+        if not out:
+            return
+        try:
+            n = self.vault.export_zip(node_id, out)
+        except VaultError as exc:
+            messagebox.showerror("Export impossible", str(exc))
+            return
+        self.set_status("Export ZIP terminé : %d fichier(s) dans %s" % (n, out))
+        if messagebox.askyesno("Export terminé", "Export terminé : %d fichier(s).\nOuvrir le dossier de destination ?" % n):
+            open_path(Path(out).parent)
+
+    def cmd_merge_pdf(self):
+        node_id = self._selected_node()
+        if not node_id:
+            return
+        node = self.db.get_node(node_id)
+        out = filedialog.asksaveasfilename(
+            title="Fusionner les PDF", defaultextension=".pdf",
+            initialfile=(node["name"] or "fusion") + ".pdf",
+            filetypes=[("PDF", "*.pdf")])
+        if not out:
+            return
+        try:
+            n = self.vault.merge_pdfs(node_id, out)
+        except VaultError as exc:
+            messagebox.showerror("Fusion impossible", str(exc))
+            return
+        self.set_status("PDF fusionnés : %d document(s) → %s" % (n, out))
+
+    def cmd_stats(self):
+        stats = self.db.stats()
+        win = tk.Toplevel(self)
+        win.title("Statistiques de mes documents")
+        win.geometry("640x540")
+        txt = tk.Text(win, wrap="word", height=4, padx=10, pady=8)
+        txt.pack(fill="x")
+        txt.insert("1.0", "%d document(s), %s au total, répartis dans %d classeur(s)." % (
+            stats["total_count"], format_size(stats["total_size"]), len(stats["per_root"])))
+        txt.configure(state="disabled")
+        canvas = tk.Canvas(win, bg="white", height=400)
+        canvas.pack(fill="both", expand=True, padx=10, pady=6)
+        max_size = max([r["size"] for r in stats["per_root"]] or [1]) or 1
+        y = 16
+        canvas.create_text(10, y, anchor="w", text="Par classeur", font=(FONT_FAMILY, 11, "bold"), fill="black")
+        y += 26
+        bar_max = 360
+        for r in stats["per_root"]:
+            w = max(4, int(bar_max * r["size"] / max_size))
+            canvas.create_text(10, y, anchor="w", text=r["name"][:28], fill="black")
+            canvas.create_rectangle(190, y - 7, 190 + w, y + 7, fill="#3b82f6", outline="")
+            canvas.create_text(196 + w, y, anchor="w", text="%s (%d)" % (format_size(r["size"]), r["count"]), fill="black")
+            y += 22
+        y += 12
+        canvas.create_text(10, y, anchor="w", text="Par type de fichier (8 premiers)", font=(FONT_FAMILY, 11, "bold"), fill="black")
+        y += 26
+        max_ext = max([v[1] for v in stats["top_exts"]] or [1]) or 1
+        for ext, (count, size) in stats["top_exts"]:
+            w = max(4, int(bar_max * size / max_ext))
+            canvas.create_text(10, y, anchor="w", text=ext, fill="black")
+            canvas.create_rectangle(190, y - 7, 190 + w, y + 7, fill="#22c55e", outline="")
+            canvas.create_text(196 + w, y, anchor="w", text="%s (%d)" % (format_size(size), count), fill="black")
+            y += 22
+
+    def cmd_coffre_create(self):
+        if not coffre.coffre_available():
+            messagebox.showerror("Module manquant",
+                                 "Installez d'abord le module optionnel : pip install pyzipper")
+            return
+        pwd = ask_text(self, "Coffre chiffré", "Mot de passe du coffre :", show="*")
+        if not pwd:
+            return
+        pwd2 = ask_text(self, "Coffre chiffré", "Confirmez le mot de passe :", show="*")
+        if pwd != pwd2:
+            messagebox.showerror("Coffre chiffré", "Les deux mots de passe ne correspondent pas.")
+            return
+        out = filedialog.asksaveasfilename(title="Créer le coffre chiffré", defaultextension=".zip",
+                                           initialfile="coffre-classeur.zip",
+                                           filetypes=[("Coffre chiffré AES", "*.zip")])
+        if not out:
+            return
+        try:
+            n = coffre.create_coffre([self.vault.root, self.db.path], out, pwd)
+        except (RuntimeError, ValueError) as exc:
+            messagebox.showerror("Coffre chiffré", str(exc))
+            return
+        self.set_status("Coffre chiffré créé (%d fichiers) : %s — conservez le mot de passe." % (n, out))
+
+    def cmd_coffre_restore(self):
+        if not coffre.coffre_available():
+            messagebox.showerror("Module manquant",
+                                 "Installez d'abord le module optionnel : pip install pyzipper")
+            return
+        src = filedialog.askopenfilename(title="Ouvrir un coffre chiffré", filetypes=[("Coffre chiffré AES", "*.zip")])
+        if not src:
+            return
+        pwd = ask_text(self, "Coffre chiffré", "Mot de passe du coffre :", show="*")
+        if not pwd:
+            return
+        dest = filedialog.askdirectory(title="Dossier de restauration")
+        if not dest:
+            return
+        try:
+            n = coffre.open_coffre(src, pwd, dest)
+        except (RuntimeError, ValueError) as exc:
+            messagebox.showerror("Coffre chiffré", str(exc))
+            return
+        self.set_status("Coffre restauré : %d fichiers dans %s" % (n, dest))
+
+    def cmd_lock_set(self):
+        pwd = ask_text(self, "Verrouillage", "Mot de passe pour verrouiller Classeur :", show="*")
+        if not pwd:
+            return
+        pwd2 = ask_text(self, "Verrouillage", "Confirmez le mot de passe :", show="*")
+        if pwd != pwd2:
+            messagebox.showerror("Verrouillage", "Les deux mots de passe ne correspondent pas.")
+            return
+        salt, digest = coffre.hash_password(pwd)
+        self.cfg["lock_salt"] = salt
+        self.cfg["lock_hash"] = digest
+        save_config(self.cfg)
+        self.set_status("Classeur verrouillé : mot de passe demandé au prochain démarrage.")
+
+    def cmd_lock_remove(self):
+        if not self.cfg.get("lock_hash"):
+            return
+        pwd = ask_text(self, "Retirer le verrouillage", "Mot de passe actuel :", show="*")
+        if not pwd or not coffre.verify_password(pwd, self.cfg.get("lock_salt", ""), self.cfg["lock_hash"]):
+            messagebox.showerror("Verrouillage", "Mot de passe incorrect.")
+            return
+        self.cfg["lock_salt"] = None
+        self.cfg["lock_hash"] = None
+        save_config(self.cfg)
+        self.set_status("Verrouillage retiré.")
 
     def cmd_guide(self):
         win = tk.Toplevel(self)
@@ -777,11 +1251,14 @@ class ClasseurApp(tk.Tk):
                 elif kind == "import_files":
                     node_id, paths = job[1], job[2]
                     ids = []
+                    dups = []
                     for i, p in enumerate(paths, 1):
                         self.result_queue.put(("progress", i, len(paths), Path(p).name))
                         doc = self.vault.import_file(node_id, p)
                         ids.append(int(doc["id"]))
-                    self.result_queue.put(("import_done", node_id, len(ids), 0, ids))
+                        for dup in self.db.find_duplicate(doc["sha256"], doc["size"], exclude_id=doc["id"]):
+                            dups.append((doc["name"], dup["name"], dup["node_name"]))
+                    self.result_queue.put(("import_done", node_id, len(ids), 0, ids, dups))
                 elif kind == "import_tree":
                     node_id, path = job[1], job[2]
 
@@ -789,10 +1266,17 @@ class ClasseurApp(tk.Tk):
                         self.result_queue.put(("progress", i, total, Path(f).name))
 
                     done, skipped = self.vault.import_tree(node_id, path, progress)
+                    node_ids = [int(r["id"]) for r in self.db.subtree(node_id)]
+                    ph = ",".join("?" * len(node_ids))
                     ids = [int(r["id"]) for r in self.db.query(
-                        "SELECT d.id FROM documents d JOIN nodes n ON n.id = d.node_id"
-                        " WHERE n.id = ? OR n.parent_id = ?", (node_id, node_id))]
-                    self.result_queue.put(("import_done", node_id, done, skipped, ids))
+                        "SELECT id FROM documents WHERE node_id IN (%s)" % ph, node_ids)]
+                    self.result_queue.put(("import_done", node_id, done, skipped, ids, []))
+                elif kind == "preview":
+                    doc = self.db.get_document(job[1])
+                    img = None
+                    if doc is not None:
+                        img = preview.document_preview(self.vault.document_abs_path(doc), self.cache)
+                    self.result_queue.put(("preview_done", job[1], img))
             except Exception as exc:
                 self.result_queue.put(("error", kind, str(exc)))
 
@@ -804,12 +1288,25 @@ class ClasseurApp(tk.Tk):
                 if kind == "progress":
                     self.set_status("Import en cours : %d/%d — %s" % (msg[1], msg[2], msg[3]))
                 elif kind == "import_done":
-                    node_id, done, skipped, ids = msg[1], msg[2], msg[3], msg[4]
+                    node_id, done, skipped, ids, dups = msg[1], msg[2], msg[3], msg[4], msg[5]
                     self.set_status("Import terminé : %d fichier(s)%s." % (done, ", %d ignoré(s) (trop profond)" % skipped if skipped else ""))
                     for doc_id in ids:
                         self.job_queue.put(("analyze", doc_id))
+                    if dups:
+                        detail = "\n".join("• « %s » ressemble à « %s » (dans %s)" % d for d in dups[:10])
+                        messagebox.showinfo("Doublons détectés",
+                                            "%d doublon(s) détecté(s) (même contenu) :\n%s" % (len(dups), detail))
                     self.refresh_tree()
+                    self._reload_tags()
                     self.open_node(node_id)
+                elif kind == "preview_done":
+                    if msg[1] == self.current_doc and msg[2]:
+                        try:
+                            self._preview_img = tk.PhotoImage(file=msg[2])
+                            self.lbl_image.configure(image=self._preview_img)
+                            self.set_status("Aperçu prêt.")
+                        except tk.TclError:
+                            pass
                 elif kind == "analyzed":
                     self.refresh_docs()
                     self.set_status("Texte extrait (%d caractères) : le document est maintenant cherchable." % msg[2])
@@ -841,7 +1338,22 @@ CLASSER
 AJOUTER DES FICHIERS
 - Sélectionnez un dossier à gauche, puis « Ajouter des fichiers… »
   (ou Ctrl+O). « Ajouter un dossier… » importe un dossier entier.
-- Formats reconnus : PDF, Word, OpenDocument, images, texte…
+- Glissez-déposez aussi des fichiers depuis l'explorateur sur un dossier.
+- Tous les formats de fichiers sont acceptés ; PDF, Word, OpenDocument,
+  images et texte sont en plus recherchables et prévisualisés.
+- Les doublons (même contenu) sont signalés à l'import.
+
+IMPRIMER
+- Bouton « Imprimer… » : fenêtre d'aperçu avant impression, puis impression
+  via l'imprimante par défaut du système.
+
+CORBEILLE
+- « Supprimer » envoie à la corbeille (menu Affichage → Corbeille) :
+  restaurez ou supprimez définitivement depuis là.
+
+ÉTIQUETTES
+- Ajoutez des étiquettes sur un document (ex. : impôt, urgent) puis filtrez
+  la liste avec le menu « Étiquette ». Les étiquettes sont cherchables.
 
 RECHERCHER
 - Tapez dans la barre en haut : nom de fichier, mot dans une note, ou texte
@@ -852,21 +1364,39 @@ APERÇU ET NOTES
 - Cliquez sur un document : aperçu à droite (image, première page du PDF…).
 - Ajoutez une note personnelle sous l'aperçu : elle est cherchable.
 
-TRIER
-- Menu Affichage : par nom, par date, ou les 15 derniers dossiers ouverts.
+TRIER ET AFFICHAGE
+- Menu Affichage : par nom, par date, 15 derniers dossiers ouverts, corbeille,
+  thème clair/sombre, et statistiques (taille par classeur et par type).
+- Clic droit sur un dossier : exporter en ZIP, fusionner les PDF…
 
 ACCESSIBILITÉ
 - En bas à droite, le curseur « Taille du texte » grossit toutes les lettres
   (de 70 % à 200 %).
 
 ASTUCES
-- Ctrl+F : aller à la recherche.  F5 : actualiser.  Suppr : supprimer le
-  document sélectionné.  F2 : renommer le dossier sélectionné.
+- Ctrl+F : aller à la recherche.  F5 : actualiser.  Suppr : mettre à la
+  corbeille le document sélectionné.  F2 : renommer le dossier sélectionné.
+- Glissez un document de la liste sur un dossier de l'arbre pour le déplacer.
 """
 
 
 def main() -> int:
     cfg = load_config()
+    if cfg.get("lock_hash"):
+        root = tk.Tk()
+        root.withdraw()
+        for _attempt in range(3):
+            pwd = simpledialog.askstring("Classeur verrouillé", "Mot de passe :", show="*", parent=root)
+            if pwd is None:
+                root.destroy()
+                return 1
+            if coffre.verify_password(pwd, cfg.get("lock_salt", ""), cfg["lock_hash"]):
+                break
+            messagebox.showerror("Classeur verrouillé", "Mot de passe incorrect.", parent=root)
+        else:
+            root.destroy()
+            return 1
+        root.destroy()
     vault_root = Path(cfg["vault"])
     vault_root.mkdir(parents=True, exist_ok=True)
     cache = default_cache_dir()

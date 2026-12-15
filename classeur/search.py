@@ -22,8 +22,9 @@ def search_documents(db, q: str, limit: int = 200):
     if query is None:
         return []
     sql = (
-        "SELECT d.id, d.name, d.ext, d.size, d.file_date, d.added_at, d.notes, d.analyse_ok,"
-        " d.node_id, n.name AS node_name, n.relpath AS node_relpath"
+        "SELECT d.id, d.name, d.ext, d.size, d.file_date, d.added_at, d.notes, d.analyse_ok, d.tags,"
+        " d.node_id, n.name AS node_name, n.relpath AS node_relpath,"
+        " snippet(docs_fts, 2, '«', '»', '…', 12) AS extrait"
         " FROM docs_fts f JOIN documents d ON d.id = f.rowid JOIN nodes n ON n.id = d.node_id"
         " WHERE docs_fts MATCH ? ORDER BY rank LIMIT ?"
     )
@@ -32,12 +33,12 @@ def search_documents(db, q: str, limit: int = 200):
     except sqlite3.OperationalError:
         like = "%" + q.strip().lower() + "%"
         return db.query(
-            "SELECT d.id, d.name, d.ext, d.size, d.file_date, d.added_at, d.notes, d.analyse_ok,"
-            " d.node_id, n.name AS node_name, n.relpath AS node_relpath"
+            "SELECT d.id, d.name, d.ext, d.size, d.file_date, d.added_at, d.notes, d.analyse_ok, d.tags,"
+            " d.node_id, n.name AS node_name, n.relpath AS node_relpath, '' AS extrait"
             " FROM documents d JOIN nodes n ON n.id = d.node_id"
-            " WHERE lower(d.name) LIKE ? OR lower(d.notes) LIKE ? OR lower(d.contenu) LIKE ?"
+            " WHERE lower(d.name) LIKE ? OR lower(d.notes) LIKE ? OR lower(d.contenu) LIKE ? OR lower(d.tags) LIKE ?"
             " ORDER BY d.file_date DESC LIMIT ?",
-            (like, like, like, limit),
+            (like, like, like, like, limit),
         )
 
 

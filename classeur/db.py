@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS nodes (
     shape TEXT NOT NULL DEFAULT 'Classique',
     depth INTEGER NOT NULL DEFAULT 1,
     relpath TEXT NOT NULL DEFAULT '',
+    hidden INTEGER NOT NULL DEFAULT 0,
+    deleted_from INTEGER,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     last_opened_at TEXT
@@ -29,6 +31,9 @@ CREATE TABLE IF NOT EXISTS documents (
     relpath TEXT NOT NULL,
     ext TEXT NOT NULL DEFAULT '',
     size INTEGER NOT NULL DEFAULT 0,
+    sha256 TEXT NOT NULL DEFAULT '',
+    tags TEXT NOT NULL DEFAULT '',
+    deleted_from INTEGER,
     added_at TEXT NOT NULL,
     file_date TEXT NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
@@ -47,6 +52,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(
     name,
     notes,
     contenu,
+    tags,
     content='documents',
     content_rowid='id',
     tokenize="unicode61 remove_diacritics 1"
@@ -64,14 +70,14 @@ CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF name ON nodes BEGIN
 END;
 
 CREATE TRIGGER IF NOT EXISTS docs_ai AFTER INSERT ON documents BEGIN
-    INSERT INTO docs_fts(rowid, name, notes, contenu) VALUES (new.id, new.name, new.notes, new.contenu);
+    INSERT INTO docs_fts(rowid, name, notes, contenu, tags) VALUES (new.id, new.name, new.notes, new.contenu, new.tags);
 END;
 CREATE TRIGGER IF NOT EXISTS docs_ad AFTER DELETE ON documents BEGIN
-    INSERT INTO docs_fts(docs_fts, rowid, name, notes, contenu) VALUES ('delete', old.id, old.name, old.notes, old.contenu);
+    INSERT INTO docs_fts(docs_fts, rowid, name, notes, contenu, tags) VALUES ('delete', old.id, old.name, old.notes, old.contenu, old.tags);
 END;
-CREATE TRIGGER IF NOT EXISTS docs_au AFTER UPDATE OF name, notes, contenu ON documents BEGIN
-    INSERT INTO docs_fts(docs_fts, rowid, name, notes, contenu) VALUES ('delete', old.id, old.name, old.notes, old.contenu);
-    INSERT INTO docs_fts(rowid, name, notes, contenu) VALUES (new.id, new.name, new.notes, new.contenu);
+CREATE TRIGGER IF NOT EXISTS docs_au AFTER UPDATE OF name, notes, contenu, tags ON documents BEGIN
+    INSERT INTO docs_fts(docs_fts, rowid, name, notes, contenu, tags) VALUES ('delete', old.id, old.name, old.notes, old.contenu, old.tags);
+    INSERT INTO docs_fts(rowid, name, notes, contenu, tags) VALUES (new.id, new.name, new.notes, new.contenu, new.tags);
 END;
 
 CREATE TABLE IF NOT EXISTS config (
@@ -95,7 +101,49 @@ class GedDB:
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.execute("PRAGMA journal_mode = WAL")
         self.conn.executescript(SCHEMA)
+        self._migrate()
         self.conn.commit()
+
+    def _migrate(self) -> None:
+        dcols = {r[1] for r in self.conn.execute("PRAGMA table_info(documents)")}
+        if "tags" not in dcols:
+            self.conn.execute("ALTER TABLE documents ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+        if "sha256" not in dcols:
+            self.conn.execute("ALTER TABLE documents ADD COLUMN sha256 TEXT NOT NULL DEFAULT ''")
+        if "deleted_from" not in dcols:
+            self.conn.execute("ALTER TABLE documents ADD COLUMN deleted_from INTEGER")
+        ncols = {r[1] for r in self.conn.execute("PRAGMA table_info(nodes)")}
+        if "hidden" not in ncols:
+            self.conn.execute("ALTER TABLE nodes ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+        if "deleted_from" not in ncols:
+            self.conn.execute("ALTER TABLE nodes ADD COLUMN deleted_from INTEGER")
+        row = self.conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='docs_fts'"
+        ).fetchone()
+        if row and "tags" not in (row[0] or ""):
+            self.conn.execute("DROP TRIGGER IF EXISTS docs_ai")
+            self.conn.execute("DROP TRIGGER IF EXISTS docs_ad")
+            self.conn.execute("DROP TRIGGER IF EXISTS docs_au")
+            self.conn.execute(
+                "CREATE VIRTUAL TABLE docs_fts_new USING fts5("
+                "name, notes, contenu, tags, content='documents', content_rowid='id',"
+                ' tokenize="unicode61 remove_diacritics 1")'
+            )
+            self.conn.execute(
+                "INSERT INTO docs_fts_new(rowid, name, notes, contenu, tags)"
+                " SELECT id, name, notes, contenu, COALESCE(tags, '') FROM documents"
+            )
+            self.conn.execute("DROP TABLE docs_fts")
+            self.conn.execute("ALTER TABLE docs_fts_new RENAME TO docs_fts")
+            self.conn.executescript(
+                "CREATE TRIGGER docs_ai AFTER INSERT ON documents BEGIN"
+                " INSERT INTO docs_fts(rowid, name, notes, contenu, tags) VALUES (new.id, new.name, new.notes, new.contenu, new.tags); END;"
+                "CREATE TRIGGER docs_ad AFTER DELETE ON documents BEGIN"
+                " INSERT INTO docs_fts(docs_fts, rowid, name, notes, contenu, tags) VALUES ('delete', old.id, old.name, old.notes, old.contenu, old.tags); END;"
+                "CREATE TRIGGER docs_au AFTER UPDATE OF name, notes, contenu, tags ON documents BEGIN"
+                " INSERT INTO docs_fts(docs_fts, rowid, name, notes, contenu, tags) VALUES ('delete', old.id, old.name, old.notes, old.contenu, old.tags);"
+                " INSERT INTO docs_fts(rowid, name, notes, contenu, tags) VALUES (new.id, new.name, new.notes, new.contenu, new.tags); END;"
+            )
 
     def close(self) -> None:
         with self._lock:
@@ -210,12 +258,89 @@ class GedDB:
             (node_id, name),
         ) is not None
 
-    def list_documents(self, node_id, order="date"):
+    def list_documents(self, node_id, order="date", tag=None):
         if order == "nom":
-            sql = "SELECT * FROM documents WHERE node_id = ? ORDER BY name COLLATE NOCASE ASC"
+            sql = "SELECT * FROM documents WHERE node_id = ?"
+            params = [node_id]
+            if tag:
+                sql += " AND (',' || tags || ',') LIKE ?"
+                params.append("%%,%s,%%" % tag)
+            sql += " ORDER BY name COLLATE NOCASE ASC"
         else:
-            sql = "SELECT * FROM documents WHERE node_id = ? ORDER BY file_date DESC, name COLLATE NOCASE ASC"
-        return self.query(sql, (node_id,))
+            sql = "SELECT * FROM documents WHERE node_id = ?"
+            params = [node_id]
+            if tag:
+                sql += " AND (',' || tags || ',') LIKE ?"
+                params.append("%%,%s,%%" % tag)
+            sql += " ORDER BY file_date DESC, name COLLATE NOCASE ASC"
+        return self.query(sql, tuple(params))
+
+    def all_tags(self):
+        rows = self.query("SELECT tags FROM documents WHERE tags != ''")
+        tags = set()
+        for r in rows:
+            for t in (r["tags"] or "").split(","):
+                t = t.strip()
+                if t:
+                    tags.add(t)
+        return sorted(tags, key=str.lower)
+
+    def set_tags(self, doc_id, tags) -> None:
+        norm = ",".join(t.strip() for t in (tags or "").split(",") if t.strip())
+        self.execute("UPDATE documents SET tags = ? WHERE id = ?", (norm, doc_id))
+
+    def set_sha256(self, doc_id, digest) -> None:
+        self.execute("UPDATE documents SET sha256 = ? WHERE id = ?", (digest, doc_id))
+
+    def find_duplicate(self, sha256, size, exclude_id=None):
+        if exclude_id is None:
+            return self.query(
+                "SELECT d.*, n.name AS node_name FROM documents d JOIN nodes n ON n.id = d.node_id"
+                " WHERE d.sha256 = ? AND d.size = ?",
+                (sha256, size),
+            )
+        return self.query(
+            "SELECT d.*, n.name AS node_name FROM documents d JOIN nodes n ON n.id = d.node_id"
+            " WHERE d.sha256 = ? AND d.size = ? AND d.id != ?",
+            (sha256, size, exclude_id),
+        )
+
+    def subtree_documents(self, node_id):
+        ids = [int(r["id"]) for r in self.subtree(node_id)]
+        ph = ",".join("?" * len(ids))
+        return self.query("SELECT * FROM documents WHERE node_id IN (%s)" % ph, tuple(ids))
+
+    def stats(self):
+        trash_id = self.get_kv("trash_id")
+        trash_ids = set()
+        if trash_id:
+            trash_ids = {int(r["id"]) for r in self.subtree(int(trash_id))}
+        per_root = []
+        exts = {}
+        total_size = 0
+        total_count = 0
+        roots = self.query("SELECT * FROM nodes WHERE parent_id IS NULL AND hidden = 0 ORDER BY name COLLATE NOCASE")
+        for root in roots:
+            docs = self.subtree_documents(root["id"])
+            s = sum(int(d["size"]) for d in docs)
+            per_root.append({"name": root["name"], "size": s, "count": len(docs)})
+            total_size += s
+            total_count += len(docs)
+            for d in docs:
+                e = d["ext"] or "(sans extension)"
+                a = exts.setdefault(e, [0, 0])
+                a[0] += 1
+                a[1] += int(d["size"])
+        for d in self.query("SELECT * FROM documents"):
+            if int(d["node_id"]) in trash_ids:
+                continue
+        top_exts = sorted(exts.items(), key=lambda kv: kv[1][1], reverse=True)[:8]
+        return {
+            "per_root": per_root,
+            "top_exts": top_exts,
+            "total_size": total_size,
+            "total_count": total_count,
+        }
 
     def update_notes(self, doc_id, notes) -> None:
         self.execute("UPDATE documents SET notes = ? WHERE id = ?", (notes, doc_id))

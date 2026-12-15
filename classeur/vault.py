@@ -7,6 +7,9 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+import hashlib
+import zipfile
+
 from .db import GedDB, utcnow
 from .paths import fs_path
 
@@ -81,6 +84,17 @@ def unique_doc_name(db: GedDB, node_id, filename: str) -> str:
     return candidate
 
 
+def sha256_file(path, chunk_size=1024 * 1024) -> str:
+    h = hashlib.sha256()
+    with open(fs_path(path), "rb") as f:
+        while True:
+            chunk = f.read(chunk_size)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def open_path(path) -> None:
     p = str(path)
     system = platform.system()
@@ -90,6 +104,21 @@ def open_path(path) -> None:
         subprocess.Popen(["open", p])
     else:
         subprocess.Popen(["xdg-open", p])
+
+
+def print_file(path) -> None:
+    p = str(path)
+    system = platform.system()
+    if system == "Windows":
+        os.startfile(p, "print")  # type: ignore[attr-defined]
+    elif system == "Darwin":
+        subprocess.Popen(["lpr", p])
+    else:
+        lp = shutil.which("lp")
+        if lp:
+            subprocess.Popen([lp, p])
+        else:
+            subprocess.Popen(["xdg-open", p])
 
 
 class Vault:
@@ -192,6 +221,7 @@ class Vault:
         dest = dest_dir / fs_name
         shutil.copy2(fs_path(src), fs_path(dest))
         st = os.stat(fs_path(dest))
+        digest = sha256_file(dest)
         doc_id = self.db.add_document(
             node_id=node_id,
             name=display,
@@ -201,6 +231,7 @@ class Vault:
             added_at=utcnow(),
             file_date=datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(timespec="seconds"),
         )
+        self.db.set_sha256(doc_id, digest)
         return self.db.get_document(doc_id)
 
     def import_tree(self, node_id, src_dir, progress=None):
@@ -262,6 +293,184 @@ class Vault:
                 os.remove(fs_path(abs_path))
         except OSError:
             pass
+
+    def _subtree_depth(self, node_id) -> int:
+        rows = self.db.subtree(node_id)
+        return max(int(r["depth"]) for r in rows)
+
+    def move_node(self, node_id, new_parent_id, allow_overflow=False) -> None:
+        node = self.db.get_node(node_id)
+        if node is None:
+            raise VaultError("Dossier introuvable.")
+        if node_id == new_parent_id:
+            return
+        if new_parent_id is not None:
+            parent = self.db.get_node(new_parent_id)
+            if parent is None:
+                raise VaultError("Le dossier destination est introuvable.")
+            if any(int(r["id"]) == new_parent_id for r in self.db.subtree(node_id)):
+                raise VaultError("On ne peut pas déplacer un dossier dans lui-même.")
+            if not allow_overflow:
+                subtree_span = self._subtree_depth(node_id) - int(node["depth"]) + 1
+                if int(parent["depth"]) + subtree_span > MAX_DEPTH:
+                    raise DepthError(
+                        "Ce déplacement dépasserait %d niveaux de dossiers." % MAX_DEPTH
+                    )
+            if self.db.sibling_exists(new_parent_id, node["name"]):
+                raise DuplicateNameError("Un élément nommé « %s » existe déjà à cet endroit." % node["name"])
+            parent_rel = parent["relpath"]
+        else:
+            parent_rel = ""
+        old_abs = self.root / node["relpath"]
+        new_rel = (parent_rel + "/" + node["name"]) if parent_rel else node["name"]
+        dest_dir = self.root / parent_rel if parent_rel else self.root
+        os.makedirs(fs_path(dest_dir), exist_ok=True)
+        fs_name = unique_dir_name(dest_dir, node["name"])
+        if fs_name != node["name"]:
+            new_rel = (parent_rel + "/" + fs_name) if parent_rel else fs_name
+        new_abs = self.root / new_rel
+        if old_abs.exists():
+            os.rename(fs_path(old_abs), fs_path(new_abs))
+        self.db.execute(
+            "UPDATE nodes SET parent_id = ?, relpath = ?, updated_at = ? WHERE id = ?",
+            (new_parent_id, new_rel, utcnow(), node_id),
+        )
+        mapping = {node_id: new_rel}
+        for row in self.db.subtree(node_id):
+            rid = int(row["id"])
+            if rid == node_id:
+                continue
+            mapping[rid] = mapping[int(row["parent_id"])] + "/" + row["name"]
+        self.db.update_relpaths(mapping)
+
+    def ensure_trash(self):
+        trash_id = self.db.get_kv("trash_id")
+        if trash_id and self.db.get_node(int(trash_id)) is not None:
+            return int(trash_id)
+        node = self.create_node(None, "classeur", "Corbeille", color="#9ca3af", shape="Arrondi")
+        self.db.execute("UPDATE nodes SET hidden = 1 WHERE id = ?", (node["id"],))
+        self.db.set_kv("trash_id", node["id"])
+        return int(node["id"])
+
+    def trash_node(self, node_id) -> None:
+        node = self.db.get_node(node_id)
+        if node is None:
+            return
+        trash_id = self.ensure_trash()
+        if int(node["parent_id"] or 0) == trash_id or node_id == trash_id:
+            return
+        self.db.execute(
+            "UPDATE nodes SET deleted_from = ?, updated_at = ? WHERE id = ?",
+            (node["parent_id"], utcnow(), node_id),
+        )
+        self.move_node(node_id, trash_id, allow_overflow=True)
+
+    def restore_node(self, node_id) -> None:
+        node = self.db.get_node(node_id)
+        if node is None:
+            return
+        dest = node["deleted_from"]
+        if dest is not None and self.db.get_node(int(dest)) is None:
+            dest = None
+        self.move_node(node_id, int(dest) if dest is not None else None, allow_overflow=True)
+        self.db.execute("UPDATE nodes SET deleted_from = NULL WHERE id = ?", (node_id,))
+
+    def in_trash(self, node_id) -> bool:
+        trash_id = self.db.get_kv("trash_id")
+        if not trash_id:
+            return False
+        node = self.db.get_node(node_id)
+        return node is not None and int(node["parent_id"] or 0) == int(trash_id)
+
+    def trash_document(self, doc_id) -> None:
+        doc = self.db.get_document(doc_id)
+        if doc is None:
+            return
+        trash_id = self.ensure_trash()
+        trash = self.db.get_node(trash_id)
+        src = self.root / doc["relpath"]
+        dest_dir = self.root / trash["relpath"]
+        os.makedirs(fs_path(dest_dir), exist_ok=True)
+        fs_name = unique_file_name(dest_dir, doc["name"])
+        dest = dest_dir / fs_name
+        if src.exists():
+            os.rename(fs_path(src), fs_path(dest))
+        self.db.execute(
+            "UPDATE documents SET node_id = ?, relpath = ?, deleted_from = ? WHERE id = ?",
+            (trash_id, trash["relpath"] + "/" + fs_name, doc["node_id"], doc_id),
+        )
+
+    def restore_document(self, doc_id) -> None:
+        doc = self.db.get_document(doc_id)
+        if doc is None:
+            return
+        dest_node = doc["deleted_from"]
+        if dest_node is None or self.db.get_node(int(dest_node)) is None:
+            return
+        node = self.db.get_node(int(dest_node))
+        src = self.root / doc["relpath"]
+        dest_dir = self.root / node["relpath"]
+        os.makedirs(fs_path(dest_dir), exist_ok=True)
+        fs_name = unique_file_name(dest_dir, doc["name"])
+        dest = dest_dir / fs_name
+        if src.exists():
+            os.rename(fs_path(src), fs_path(dest))
+        self.db.execute(
+            "UPDATE documents SET node_id = ?, relpath = ?, deleted_from = NULL WHERE id = ?",
+            (node["id"], node["relpath"] + "/" + fs_name, doc_id),
+        )
+
+    def document_in_trash(self, doc_id) -> bool:
+        trash_id = self.db.get_kv("trash_id")
+        if not trash_id:
+            return False
+        doc = self.db.get_document(doc_id)
+        return doc is not None and int(doc["node_id"]) == int(trash_id)
+
+    def export_zip(self, node_id, out_path) -> int:
+        node = self.db.get_node(node_id)
+        if node is None:
+            raise VaultError("Dossier introuvable.")
+        base = self.root / node["relpath"]
+        count = 0
+        with zipfile.ZipFile(fs_path(out_path), "w", zipfile.ZIP_DEFLATED) as z:
+            for p in sorted(base.rglob("*")):
+                if p.is_file():
+                    z.write(fs_path(p), p.relative_to(base).as_posix())
+                    count += 1
+        return count
+
+    def merge_pdfs(self, node_id, out_path) -> int:
+        try:
+            import pymupdf
+        except ImportError:
+            try:
+                import fitz as pymupdf
+            except ImportError:
+                raise VaultError("PyMuPDF est nécessaire pour fusionner les PDF.")
+        docs = [d for d in self.db.subtree_documents(node_id) if d["ext"] == ".pdf"]
+        if not docs:
+            raise VaultError("Aucun PDF dans ce dossier ni ses sous-dossiers.")
+        out = pymupdf.open()
+        used = 0
+        try:
+            for d in docs:
+                p = self.root / d["relpath"]
+                if not p.exists():
+                    continue
+                try:
+                    src = pymupdf.open(fs_path(p))
+                    out.insert_pdf(src)
+                    src.close()
+                    used += 1
+                except Exception:
+                    continue
+            if used == 0:
+                raise VaultError("Aucun PDF lisible à fusionner.")
+            out.save(fs_path(out_path))
+        finally:
+            out.close()
+        return used
 
     def write_welcome(self) -> None:
         if self.db.query_one("SELECT 1 FROM nodes LIMIT 1") is not None:

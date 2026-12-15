@@ -19,9 +19,27 @@ indexe leurs noms, vos notes et le texte extrait des scans.
 | Classement par date, alphabétique, ou 15 derniers dossiers ouverts | Menu « Affichage » : Par nom (A → Z) / Par date / 15 derniers dossiers ouverts (horodatage mémorisé) |
 | Formats grand public (.docx, .pdf, .odt, .jpg, .png…) | Import de PDF, Word, OpenDocument, images, texte… ; aperçu visuel (vignette image, 1ʳᵉ page PDF, conversion Office si LibreOffice présent) |
 | OCR + moteur de recherche interne | [Tesseract](https://github.com/tesseract-ocr/tesseract) extrait le texte des images et scans ; indexation **FTS5 SQLite** plein texte, insensible aux accents (« impot » trouve « impôt ») et aux préfixes (« fact » trouve « facture ») |
-| Aperçus pour reconnaître un document | Volet d'aperçu : image redimensionnée, première page du PDF, texte du document |
-| Notes et éléments complémentaires pour la recherche | Champ « Note personnelle » sur chaque document, enregistré dans l'index et retrouvé par la recherche |
+| Aperçus pour reconnaître un document | Volet d'aperçu : image redimensionnée, première page du PDF, conversion Office en arrière-plan, texte du document |
+| Notes et éléments complémentaires pour la recherche | « Note personnelle » + **étiquettes** (ex. : impôt, urgent) sur chaque document, indexées, filtrables et retrouvables par la recherche |
+| Impression | Bouton **« Imprimer… »** avec **fenêtre d'aperçu avant impression**, puis impression via l'imprimante par défaut |
 | Petite configuration | Python + Tkinter (léger), SQLite embarqué, traitements OCR en arrière-plan, vignettes mises en cache |
+
+## Fonctions ajoutées (version 1.1)
+
+1. **Corbeille avec restauration** — « Supprimer » envoie à la corbeille (Affichage → Corbeille) ; restaurez ou supprimez définitivement.
+2. **Glisser-déposer** — déplacez un document de la liste sur un dossier de l'arbre ; dépôt de fichiers depuis l'explorateur si `tkinterdnd2` est installé.
+3. **Étiquettes colorées filtrables** — champ « Étiquettes » sur chaque document + filtre par étiquette ; cherchables.
+4. **Détection de doublons** — empreinte SHA-256 à l'import, alerte « même contenu ».
+5. **Export** — clic droit sur un dossier : « Exporter en ZIP… » ou « Fusionner les PDF en un seul… ».
+6. **Thème sombre** — Affichage → Thème sombre (mémorisé).
+7. **Coffre chiffré AES-256 + verrouillage** — Fichier → créer/restaurer un coffre chiffré (`pyzipper`, optionnel) et/ou verrouiller l'accès par mot de passe (PBKDF2-SHA256).
+8. **Statistiques visuelles** — Affichage → Statistiques : barres par classeur et par type de fichier.
+9. **Bonus** — extraits de recherche surlignés (« … ») dans les résultats.
+
+## Formats importables
+
+**Tous les fichiers** sont acceptés à l'import (boîte de dialogue « Tous les fichiers »).
+Avec aperçu, texte extrait et recherche interne : **PDF, Word (.docx/.doc/.rtf), OpenDocument (.odt/.ods/.odp), PowerPoint (.pptx), Excel (.xlsx), images (.jpg/.jpeg/.png/.gif/.bmp/.webp/.tif/.tiff), texte (.txt/.md/.csv/.log/.json/.xml/.html…)**. Les images et PDF scannés passent par l'OCR Tesseract.
 
 ## Installation
 
