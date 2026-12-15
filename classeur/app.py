@@ -33,6 +33,12 @@ DOC_SORTS = [("Par date", "date"), ("Par nom (A → Z)", "nom")]
 THEMES = [("Clair", "clair"), ("Sombre", "sombre"), ("Contraste élevé", "contraste")]
 PERIODS = [("Toutes les dates", None), ("7 derniers jours", 7), ("30 derniers jours", 30), ("12 derniers mois", 365), ("Cette année", 365)]
 
+VIEW_BY_KEY = {key: label for label, key in VIEWS}
+VIEW_KEY_BY_LABEL = {label: key for label, key in VIEWS}
+DOC_SORT_BY_KEY = {key: label for label, key in DOC_SORTS}
+DOC_SORT_KEY_BY_LABEL = {label: key for label, key in DOC_SORTS}
+THEME_BY_KEY = {key: label for label, key in THEMES}
+
 COMMON_EXTS = [
     "*.pdf", "*.docx", "*.doc", "*.odt", "*.ods", "*.odp", "*.pptx", "*.xlsx",
     "*.txt", "*.rtf", "*.csv", "*.md",
@@ -241,12 +247,12 @@ class ClasseurApp(_BaseTk):
         m_fichier.add_command(label="Quitter", accelerator="Ctrl+Q", command=self._on_close)
         menubar.add_cascade(label="Fichier", menu=m_fichier)
         m_aff = tk.Menu(menubar, tearoff=0)
-        self.view_var = tk.StringVar(value=dict(VIEWS)[self.sort_mode])
+        self.view_var = tk.StringVar(value=VIEW_BY_KEY[self.sort_mode])
         for label, key in VIEWS:
             m_aff.add_radiobutton(label=label, variable=self.view_var, value=label,
                                   command=lambda k=key: self.set_sort_mode(k))
         m_aff.add_separator()
-        self.theme_var = tk.StringVar(value=dict(THEMES)[self.theme])
+        self.theme_var = tk.StringVar(value=THEME_BY_KEY[self.theme])
         for label, key in THEMES:
             m_aff.add_radiobutton(label="Thème " + label.lower(), variable=self.theme_var, value=label,
                                   command=lambda k=key: self.set_theme(k))
@@ -279,7 +285,7 @@ class ClasseurApp(_BaseTk):
         ttk.Button(bar, text="Tout voir", command=self.reset_view).pack(side="left", padx=4)
         ttk.Label(bar, text="  Voir :").pack(side="left", padx=(16, 2))
         self.view_menu = tk.OptionMenu(bar, self.view_var, *[l for l, _ in VIEWS],
-                                       command=lambda _v: self.set_sort_mode(dict(VIEWS)[self.view_var.get()]))
+                                       command=lambda _v: self.set_sort_mode(VIEW_KEY_BY_LABEL[self.view_var.get()]))
         self.view_menu.pack(side="left")
 
     def _clear_placeholder(self, _event):
@@ -318,9 +324,9 @@ class ClasseurApp(_BaseTk):
         ttk.Button(btns, text="Extraire le texte", command=self.cmd_analyze_doc).pack(side="left", padx=2)
         ttk.Button(btns, text="Supprimer", command=self.cmd_delete_doc).pack(side="left", padx=2)
         ttk.Label(btns, text="  Trier :").pack(side="left", padx=(14, 2))
-        self.doc_sort_var = tk.StringVar(value=dict(DOC_SORTS)[self.doc_sort])
+        self.doc_sort_var = tk.StringVar(value=DOC_SORT_BY_KEY[self.doc_sort])
         om = tk.OptionMenu(btns, self.doc_sort_var, *[l for l, _ in DOC_SORTS],
-                           command=lambda _v: self.set_doc_sort(dict(DOC_SORTS)[self.doc_sort_var.get()]))
+                           command=lambda _v: self.set_doc_sort(DOC_SORT_KEY_BY_LABEL[self.doc_sort_var.get()]))
         om.pack(side="left")
         ttk.Label(btns, text="  Étiquette :").pack(side="left", padx=(14, 2))
         self.tag_var = tk.StringVar(value="Toutes")

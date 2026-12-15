@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "classeur"
-version = "1.2.2"
+version = "1.2.3"
 description = "Classeur — un classeur numérique simple et en français pour classer ses documents"
 readme = "README.md"
 requires-python = ">=3.8"
