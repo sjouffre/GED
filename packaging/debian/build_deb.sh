@@ -23,6 +23,8 @@ for SIZE in 48 128 256; do
   cp "packaging/debian/icons/${SIZE}/classeur.png" "$PKG/usr/share/icons/hicolor/${SIZE}x${SIZE}/apps/classeur.png"
 done
 cp README.md "$PKG/usr/share/doc/classeur/README.md"
+cp packaging/debian/desinstaller.sh "$PKG/usr/share/doc/classeur/desinstaller.sh"
+chmod 755 "$PKG/usr/share/doc/classeur/desinstaller.sh"
 sed "s/^Version: .*/Version: ${VERSION}/" packaging/debian/control > "$PKG/DEBIAN/control"
 
 cat > "$PKG/DEBIAN/postinst" <<'EOF'

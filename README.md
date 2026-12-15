@@ -170,3 +170,13 @@ python3 -c "import tkinter"            # doit ne rien afficher (paquet python3-t
 sudo apt install python3-tk            # si le test ci-dessus échoue
 ls -l /usr/share/applications/classeur.desktop   # entrée de menu présente ?
 ```
+
+## Désinstallation
+
+- **Debian/Ubuntu (.deb)** :
+  - `sudo apt remove classeur` — retire le programme (vos documents et réglages sont conservés) ;
+  - `sudo apt purge classeur` — idem + nettoyage des fichiers de configuration système ;
+  - ou le script guidé embarqué : `sudo /usr/share/doc/classeur/desinstaller.sh` (propose aussi de supprimer vos documents) ;
+  - pour tout effacer : `sudo apt purge classeur && rm -rf ~/Documents/Classeur ~/.config/classeur`.
+- **Windows (installateur .exe)** : Panneau de configuration → Applications → Classeur → Désinstaller (créé automatiquement par l'installateur), ou menu Démarrer → Classeur → « Désinstaller Classeur ». Vos documents dans `Documents\Classeur` ne sont pas supprimés.
+- **Windows (ZIP portable)** : supprimez simplement le dossier `Classeur` (et `.donnees-classeur` si vous utilisiez le mode portable).
