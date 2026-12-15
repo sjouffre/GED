@@ -37,10 +37,11 @@ def do_backup(vault_root, db_path, backup_root, keep: int = 10) -> Path:
         dest = backup_root / ("classeur-%s-%d" % (stamp, i))
         i += 1
     shutil.copytree(fs_path(vault_root), fs_path(dest / "documents"))
-    shutil.copy2(fs_path(db_path), fs_path(dest / "classeur.db"))
+    db_name = Path(db_path).name
+    shutil.copy2(fs_path(db_path), fs_path(dest / db_name))
     for suffix in ("-wal", "-shm"):
         side = Path(str(db_path) + suffix)
         if side.exists():
-            shutil.copy2(fs_path(side), fs_path(dest / ("classeur.db" + suffix)))
+            shutil.copy2(fs_path(side), fs_path(dest / (db_name + suffix)))
     prune_backups(backup_root, keep)
     return dest

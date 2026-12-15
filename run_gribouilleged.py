@@ -1,4 +1,4 @@
-from classeur.app import main
+from gribouilleged.app import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

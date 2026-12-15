@@ -10,7 +10,7 @@ sudo apt-get install -y python3 python3-tk python3-pil python3-venv \
 sudo apt-get install -y --no-install-recommends libreoffice 2>/dev/null || true
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VENV="$HOME/.local/share/classeur-venv"
+VENV="$HOME/.local/share/gribouilleged-venv"
 echo "== Installation Python dans $VENV =="
 python3 -m venv "$VENV"
 "$VENV/bin/pip" install --upgrade pip
@@ -18,16 +18,16 @@ python3 -m venv "$VENV"
 "$VENV/bin/pip" install "$ROOT_DIR"
 
 mkdir -p "$HOME/.local/bin" "$HOME/.config/autostart" "$HOME/.local/share/applications"
-cat > "$HOME/.local/bin/classeur" <<EOF
+cat > "$HOME/.local/bin/gribouilleged" <<EOF
 #!/bin/sh
-exec "$VENV/bin/classeur" "\$@"
+exec "$VENV/bin/gribouilleged" "\$@"
 EOF
-chmod +x "$HOME/.local/bin/classeur"
+chmod +x "$HOME/.local/bin/gribouilleged"
 
-cp "$ROOT_DIR/packaging/debian/classeur.desktop" "$HOME/.local/share/applications/classeur.desktop"
-sed -i "s|Exec=/usr/bin/classeur|Exec=$HOME/.local/bin/classeur|" "$HOME/.local/share/applications/classeur.desktop"
+cp "$ROOT_DIR/packaging/debian/gribouilleged.desktop" "$HOME/.local/share/applications/gribouilleged.desktop"
+sed -i "s|Exec=/usr/bin/gribouilleged|Exec=$HOME/.local/bin/gribouilleged|" "$HOME/.local/share/applications/gribouilleged.desktop"
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 
 echo
 echo "Installation terminée. Lancez « classeur » (menu Applications > Bureautique)"
-echo "ou en ligne de commande : ~/.local/bin/classeur"
+echo "ou en ligne de commande : ~/.local/bin/gribouilleged"

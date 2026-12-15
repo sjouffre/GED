@@ -8,23 +8,23 @@ cd "$ROOT_DIR"
 
 VERSION="$(python3 -c 'import re;print(re.search(r"version = \"(.*)\"", open("pyproject.toml").read()).group(1))')"
 PKG="packaging/debian/pkg"
-OUT="classeur_${VERSION}_all.deb"
+OUT="gribouilleged_${VERSION}_all.deb"
 
 rm -rf "$PKG"
-mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/lib/classeur" "$PKG/usr/share/applications" "$PKG/usr/share/doc/classeur"
+mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/lib/gribouilleged" "$PKG/usr/share/applications" "$PKG/usr/share/doc/gribouilleged"
 
-cp -r classeur "$PKG/usr/lib/classeur/"
-find "$PKG/usr/lib/classeur" -name '__pycache__' -type d -prune -exec rm -rf {} +
-cp packaging/debian/classeur "$PKG/usr/bin/classeur"
-chmod 755 "$PKG/usr/bin/classeur"
-cp packaging/debian/classeur.desktop "$PKG/usr/share/applications/"
+cp -r gribouilleged "$PKG/usr/lib/gribouilleged/"
+find "$PKG/usr/lib/gribouilleged" -name '__pycache__' -type d -prune -exec rm -rf {} +
+cp packaging/debian/gribouilleged "$PKG/usr/bin/gribouilleged"
+chmod 755 "$PKG/usr/bin/gribouilleged"
+cp packaging/debian/gribouilleged.desktop "$PKG/usr/share/applications/"
 for SIZE in 48 128 256; do
   mkdir -p "$PKG/usr/share/icons/hicolor/${SIZE}x${SIZE}/apps"
-  cp "packaging/debian/icons/${SIZE}/classeur.png" "$PKG/usr/share/icons/hicolor/${SIZE}x${SIZE}/apps/classeur.png"
+  cp "packaging/debian/icons/${SIZE}/gribouilleged.png" "$PKG/usr/share/icons/hicolor/${SIZE}x${SIZE}/apps/gribouilleged.png"
 done
-cp README.md "$PKG/usr/share/doc/classeur/README.md"
-cp packaging/debian/desinstaller.sh "$PKG/usr/share/doc/classeur/desinstaller.sh"
-chmod 755 "$PKG/usr/share/doc/classeur/desinstaller.sh"
+cp README.md "$PKG/usr/share/doc/gribouilleged/README.md"
+cp packaging/debian/desinstaller.sh "$PKG/usr/share/doc/gribouilleged/desinstaller.sh"
+chmod 755 "$PKG/usr/share/doc/gribouilleged/desinstaller.sh"
 sed "s/^Version: .*/Version: ${VERSION}/" packaging/debian/control > "$PKG/DEBIAN/control"
 
 cat > "$PKG/DEBIAN/postinst" <<'EOF'
@@ -36,6 +36,7 @@ fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
 fi
+ln -sf /usr/bin/gribouilleged /usr/bin/classeur 2>/dev/null || true
 exit 0
 EOF
 chmod 755 "$PKG/DEBIAN/postinst"

@@ -149,7 +149,7 @@ class ClasseurApp(_BaseTk):
         self.job_queue = queue.Queue()
         self.result_queue = queue.Queue()
         self._menus = []
-        self.title("Classeur — mes documents bien rangés")
+        self.title("GribouilleGED — mes documents bien rangés")
         self.minsize(880, 560)
         self.geometry("1024x640")
         self.style = ttk.Style(self)
@@ -262,7 +262,7 @@ class ClasseurApp(_BaseTk):
         menubar.add_cascade(label="Affichage", menu=m_aff)
         m_aide = tk.Menu(menubar, tearoff=0)
         m_aide.add_command(label="Afficher l'aide (F1)", accelerator="F1", command=lambda: self.toggle_help(True))
-        m_aide.add_command(label="À propos de Classeur", command=self.cmd_about)
+        m_aide.add_command(label="À propos de GribouilleGED", command=self.cmd_about)
         menubar.add_cascade(label="Aide", menu=m_aide)
         self._menus = [m_fichier, m_aff, m_aide]
         self.config(menu=menubar)
@@ -1308,7 +1308,7 @@ class ClasseurApp(_BaseTk):
         self.set_status("Coffre restauré : %d fichiers dans %s" % (n, dest))
 
     def cmd_lock_set(self):
-        pwd = ask_text(self, "Verrouillage", "Mot de passe pour verrouiller Classeur :", show="*")
+        pwd = ask_text(self, "Verrouillage", "Mot de passe pour verrouiller GribouilleGED :", show="*")
         if not pwd:
             return
         pwd2 = ask_text(self, "Verrouillage", "Confirmez le mot de passe :", show="*")
@@ -1319,7 +1319,7 @@ class ClasseurApp(_BaseTk):
         self.cfg["lock_salt"] = salt
         self.cfg["lock_hash"] = digest
         save_config(self.cfg)
-        self.set_status("Classeur verrouillé : mot de passe demandé au prochain démarrage.")
+        self.set_status("GribouilleGED verrouillé : mot de passe demandé au prochain démarrage.")
 
     def cmd_lock_remove(self):
         if not self.cfg.get("lock_hash"):
@@ -1479,8 +1479,8 @@ class ClasseurApp(_BaseTk):
     def cmd_about(self):
         ocr_status = "Oui" if ocr.available() else "Non (installez Tesseract pour chercher dans les images et scans)"
         messagebox.showinfo(
-            "À propos de Classeur",
-            "Classeur version %s\n\nUn classeur numérique simple, en français, pour ranger vos documents.\n\n"
+            "À propos de GribouilleGED",
+            "GribouilleGED version %s\n\nUn classeur numérique simple, en français, pour ranger vos documents.\n\n"
             "Dossier de stockage : %s\nRecherche dans les scans (OCR) : %s" % (__version__, self.vault.root, ocr_status),
         )
 
@@ -1619,7 +1619,7 @@ class ClasseurApp(_BaseTk):
         self.destroy()
 
 
-GUIDE = """Bienvenue dans Classeur !
+GUIDE = """Bienvenue dans GribouilleGED !
 
 CLASSER
 - « Nouveau classeur… » crée un grand classeur (niveau 1).
@@ -1692,13 +1692,13 @@ def main() -> int:
         root = tk.Tk()
         root.withdraw()
         for _attempt in range(3):
-            pwd = simpledialog.askstring("Classeur verrouillé", "Mot de passe :", show="*", parent=root)
+            pwd = simpledialog.askstring("GribouilleGED verrouillé", "Mot de passe :", show="*", parent=root)
             if pwd is None:
                 root.destroy()
                 return 1
             if coffre.verify_password(pwd, cfg.get("lock_salt", ""), cfg["lock_hash"]):
                 break
-            messagebox.showerror("Classeur verrouillé", "Mot de passe incorrect.", parent=root)
+            messagebox.showerror("GribouilleGED verrouillé", "Mot de passe incorrect.", parent=root)
         else:
             root.destroy()
             return 1

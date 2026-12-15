@@ -1,0 +1,4 @@
+#!/bin/sh
+LOGDIR="$HOME/.config/gribouilleged"
+mkdir -p "$LOGDIR"
+PYTHONPATH=/usr/lib/gribouilleged python3 -m gribouilleged "$@" 2>>"$LOGDIR/erreur.log"

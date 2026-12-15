@@ -5,8 +5,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from classeur.db import GedDB
-from classeur.vault import Vault
+from gribouilleged.db import GedDB
+from gribouilleged.vault import Vault
 
 
 @pytest.fixture()

@@ -28,9 +28,9 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-%PY% run_classeur.py
+%PY% run_gribouilleged.py
 exit /b 0
 :trouve
 %PY% -m pip install --user -r requirements.txt
-%PY% run_classeur.py
+%PY% run_gribouilleged.py
 exit /b 0

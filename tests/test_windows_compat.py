@@ -2,15 +2,15 @@ import ast
 import threading
 from pathlib import Path
 
-from classeur import paths
-from classeur.db import GedDB
-from classeur.vault import Vault
+from gribouilleged import paths
+from gribouilleged.db import GedDB
+from gribouilleged.vault import Vault
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_syntax_compatible_python38():
-    files = sorted((ROOT / "classeur").glob("*.py")) + [ROOT / "run_classeur.py"]
+    files = sorted((ROOT / "gribouilleged").glob("*.py")) + [ROOT / "run_gribouilleged.py"]
     assert files
     for f in files:
         src = f.read_text(encoding="utf-8")

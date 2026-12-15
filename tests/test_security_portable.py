@@ -1,9 +1,9 @@
 import zipfile
 from pathlib import Path
 
-from classeur import config
-from classeur.text_extract import extract_text
-from classeur.vault import sanitize_name
+from gribouilleged import config
+from gribouilleged.text_extract import extract_text
+from gribouilleged.vault import sanitize_name
 
 
 def test_sanitize_blocks_path_traversal():

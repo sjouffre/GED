@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 
-from classeur import config, icons
+from gribouilleged import config, icons
 
 
 def test_config_roundtrip(tmp_path, monkeypatch):
@@ -14,7 +14,7 @@ def test_config_roundtrip(tmp_path, monkeypatch):
     cfg["zoom"] = 1.6
     cfg["sort"] = "recents"
     config.save_config(cfg)
-    data = json.loads((tmp_path / "cfg" / "classeur" / "config.json").read_text(encoding="utf-8"))
+    data = json.loads((tmp_path / "cfg" / "gribouilleged" / "config.json").read_text(encoding="utf-8"))
     assert data["zoom"] == 1.6
     assert data["sort"] == "recents"
     cfg2 = config.load_config()
@@ -34,7 +34,7 @@ def test_zoom_clamped(tmp_path, monkeypatch):
 
 def test_db_and_cache_paths(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
-    assert config.db_path().name == "classeur.db"
+    assert config.db_path().name == "gribouilleged.db"
     assert config.cache_dir().parent == config.config_dir()
 
 

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from classeur.vault import (
+from gribouilleged.vault import (
     MAX_DEPTH,
     BadTypeError,
     DepthError,

@@ -1,4 +1,0 @@
-#!/bin/sh
-LOGDIR="$HOME/.config/classeur"
-mkdir -p "$LOGDIR"
-PYTHONPATH=/usr/lib/classeur python3 -m classeur "$@" 2>>"$LOGDIR/erreur.log"

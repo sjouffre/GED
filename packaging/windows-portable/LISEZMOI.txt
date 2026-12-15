@@ -1,11 +1,11 @@
-CLASSEUR — version portable Windows (8.1 / 10 / 11), SANS INSTALLATION
+GRIBOUILLEGED — version portable Windows (8.1 / 10 / 11), SANS INSTALLATION
 =======================================================================
 
 PRÉREQUIS
 1. Installer Python 3.8 à 3.13 depuis https://www.python.org/downloads/windows/
    → cochez « Add Python to PATH » à l'étape d'installation.
    (Python 3.8 est la dernière version compatible Windows 8/8.1.)
-2. Double-cliquer sur « Lancer-Classeur.bat » : il installe les bibliothèques
+2. Double-cliquer sur « Lancer-GribouilleGED.bat » : il installe les bibliothèques
    nécessaires (une seule fois) puis ouvre l'application.
 
 FONCTIONNEMENT 100 % PORTABLE (clé USB, disque externe)
@@ -33,8 +33,8 @@ Le résultat est dans dist\Classeur\ (à zipper) et packaging\windows\installer\
 
 CONTENU DU ZIP
 - classeur/            le logiciel
-- run_classeur.py      point d'entrée
+- run_gribouilleged.py      point d'entrée
 - requirements.txt     bibliothèques Python
-- Lancer-Classeur.bat   lanceur en un double-clic
+- Lancer-GribouilleGED.bat   lanceur en un double-clic
 - PORTABLE.txt         active le mode 100 % portable (clé USB)
 - README.md            guide complet en français

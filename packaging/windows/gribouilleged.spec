@@ -7,12 +7,12 @@ block_cipher = None
 hidden = collect_submodules("pymupdf") + ["PIL"]
 
 a = Analysis(
-    ["run_classeur.py"],
+    ["run_gribouilleged.py"],
     pathex=["."],
     binaries=[],
     datas=[],
     hiddenimports=hidden,
-    hookspath=[],
+    hookspath=[], icon=["packaging\windows\gribouilleged.ico"],
     hooksconfig={},
     runtime_hooks=[],
     excludes=["pytest", "unittest", "email", "http", "xmlrpc", "pydoc"],
@@ -28,7 +28,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="Classeur",
+    name="GribouilleGED",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -47,5 +47,5 @@ coll = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name="Classeur",
+    name="GribouilleGED",
 )

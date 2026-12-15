@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = (ROOT / "classeur" / "app.py").read_text(encoding="utf-8")
+SRC = (ROOT / "gribouilleged" / "app.py").read_text(encoding="utf-8")
 
 
 def _module_consts():

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import math
+import random
 
 from PIL import Image, ImageDraw
 
@@ -99,6 +100,71 @@ def folder_png_bytes(color, shape, size: int = 32) -> bytes:
             outline=outline,
             width=width,
         )
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _wobble_line(d, p1, p2, fill, width, wobble=0.0, rng=None):
+    if wobble and rng is not None and p1 != p2:
+        x1, y1 = p1
+        x2, y2 = p2
+        n = max(2, int(math.hypot(x2 - x1, y2 - y1) / max(1.0, width * 2)))
+        pts = []
+        for i in range(n + 1):
+            t = i / n
+            x = x1 + (x2 - x1) * t + rng.uniform(-wobble, wobble)
+            y = y1 + (y2 - y1) * t + rng.uniform(-wobble, wobble)
+            pts.append((x, y))
+        d.line(pts, fill=fill, width=width, joint="curve")
+    else:
+        d.line([p1, p2], fill=fill, width=width)
+
+
+def mascot_png_bytes(size: int = 256) -> bytes:
+    rng = random.Random(42)
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    s = size / 256.0
+    ink = (30, 41, 59, 255)
+    accent = (59, 130, 246, 255)
+    paper = (255, 255, 255, 255)
+    skin = (255, 224, 178, 255)
+    w = lambda v: max(2, int(round(v * s)))
+
+    d.rounded_rectangle([128 * s, 24 * s, 232 * s, 150 * s], radius=10 * s, fill=paper, outline=ink, width=w(5))
+    pts = []
+    for i in range(46):
+        t = i / 45.0
+        x = (140 + t * 80) * s
+        y = (44 + 14 * math.sin(t * 9.0) + 6 * math.sin(t * 23.0)) * s
+        pts.append((x, y))
+    d.line(pts, fill=accent, width=w(4), joint="curve")
+    for yy in (86 * s, 104 * s, 122 * s):
+        _wobble_line(d, (140 * s, yy), (216 * s, yy + rng.uniform(-3, 3) * s), (148, 163, 184, 255), w(3), wobble=2 * s, rng=rng)
+
+    cx, cy = 76 * s, 96 * s
+    r = 34 * s
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=skin, outline=ink, width=w(5))
+    d.ellipse([cx - 12 * s, cy - 8 * s, cx - 4 * s, cy], fill=ink)
+    d.ellipse([cx + 4 * s, cy - 8 * s, cx + 12 * s, cy], fill=ink)
+    d.arc([cx - 12 * s, cy + 2 * s, cx + 12 * s, cy + 16 * s], start=20, end=160, fill=ink, width=w(4))
+    _wobble_line(d, (cx - 6 * s, cy - 24 * s), (cx + 10 * s, cy - 30 * s), ink, w(4), wobble=1.5 * s, rng=rng)
+
+    _wobble_line(d, (cx, cy + r), (cx - 4 * s, cy + 92 * s), ink, w(5), wobble=2 * s, rng=rng)
+    _wobble_line(d, (cx - 4 * s, cy + 92 * s), (cx - 22 * s, cy + 128 * s), ink, w(5), wobble=2 * s, rng=rng)
+    _wobble_line(d, (cx - 4 * s, cy + 92 * s), (cx + 14 * s, cy + 128 * s), ink, w(5), wobble=2 * s, rng=rng)
+    _wobble_line(d, (cx, cy + r + 18 * s), (cx - 30 * s, cy + r + 44 * s), ink, w(5), wobble=2 * s, rng=rng)
+    _wobble_line(d, (cx, cy + r + 18 * s), (cx + 44 * s, cy + r + 2 * s), ink, w(5), wobble=2 * s, rng=rng)
+    px, py = cx + 44 * s, cy + r + 2 * s
+    d.line([(px, py), (px + 16 * s, py - 10 * s)], fill=(245, 158, 11, 255), width=w(7))
+    d.line([(px + 16 * s, py - 10 * s), (px + 20 * s, py - 13 * s)], fill=ink, width=w(4))
+    squig = []
+    for i in range(24):
+        t = i / 23.0
+        squig.append(((px + 20 * s + t * 34 * s), (py - 13 * s + 4 * s * math.sin(t * 12))))
+    d.line(squig, fill=accent, width=w(3), joint="curve")
+
     buf = io.BytesIO()
     img.save(buf, "PNG")
     return buf.getvalue()

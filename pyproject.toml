@@ -3,8 +3,8 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "classeur"
-version = "1.2.4"
+name = "gribouilleged"
+version = "1.3.0"
 description = "Classeur — un classeur numérique simple et en français pour classer ses documents"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -18,13 +18,13 @@ dependencies = [
 test = ["pytest>=7"]
 
 [project.scripts]
-classeur = "classeur.__main__:main"
+gribouilleged = "gribouilleged.__main__:main"
 
 [project.gui-scripts]
-classeur-gui = "classeur.app:main"
+gribouilleged-gui = "gribouilleged.app:main"
 
 [tool.setuptools.packages.find]
-include = ["classeur*"]
+include = ["gribouilleged*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

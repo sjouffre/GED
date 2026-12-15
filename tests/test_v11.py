@@ -2,9 +2,9 @@ import csv
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from classeur import backup
-from classeur.search import list_extensions, search_documents
-from classeur.vault import sha256_file, suggest_node_for
+from gribouilleged import backup
+from gribouilleged.search import list_extensions, search_documents
+from gribouilleged.vault import sha256_file, suggest_node_for
 
 
 def _file(tmp_path, name, content=b"abc"):
@@ -19,7 +19,7 @@ def test_backup_and_prune(tmp_path, db, vault, sample_tree):
     broot = tmp_path / "sauvegardes"
     dest1 = backup.do_backup(vault.root, db.path, broot, keep=2)
     assert (dest1 / "documents" / "Administratif" / "Factures" / "f.txt").exists()
-    assert (dest1 / "classeur.db").exists()
+    assert (dest1 / db.path.name).exists()
     dest2 = backup.do_backup(vault.root, db.path, broot, keep=2)
     import time
     time.sleep(1.1)

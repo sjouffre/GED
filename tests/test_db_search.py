@@ -1,7 +1,7 @@
 import time
 
-from classeur.db import utcnow
-from classeur.search import (
+from gribouilleged.db import utcnow
+from gribouilleged.search import (
     build_fts_query,
     format_size,
     list_children,

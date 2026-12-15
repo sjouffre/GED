@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=GribouilleGED
+Comment=GribouilleGED — GED simple et en français pour ranger vos documents
+Comment[fr]=GribouilleGED — GED simple et en français pour ranger vos documents
+Exec=/usr/bin/gribouilleged
+Icon=gribouilleged
+Terminal=false
+Type=Application
+Categories=Office;Utility;
+Keywords=GED;documents;gribouille;dossiers;ocr;recherche;
+StartupNotify=true

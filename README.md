@@ -1,6 +1,6 @@
-# Classeur — un GED simple et en français
+# GribouilleGED — un GED simple et en français
 
-**Classeur** est un logiciel de gestion documentaire (GED) pensé pour les personnes
+**GribouilleGED** est un logiciel de gestion documentaire (GED) pensé pour les personnes
 qui ne sont pas informaticiennes : interface entièrement en français, sans jargon,
 grosses commandes explicites, et installation simple sur **Windows 8+** et **Debian/Ubuntu**.
 
@@ -96,10 +96,10 @@ Raccourcis : `Ctrl+F` recherche · `Ctrl+N` nouveau classeur · `Ctrl+D` nouveau
 
 ## Où sont les données ?
 
-- **Les fichiers** : dans `Documents\Classeur` (Windows) ou `~/Documents/Classeur` (Linux),
+- **Les fichiers** : dans `Documents\GribouilleGED` (Windows) ou `~/Documents/GribouilleGED` (Linux),
   organisés comme l'arborescence affichée. Vous pouvez copier ce dossier pour sauvegarder.
-- **La base (index, notes, couleurs, récents)** : `%APPDATA%\Classeur\classeur.db` (Windows)
-  ou `~/.config/classeur/classeur.db` (Linux). Copiez ce fichier avec le dossier de stockage
+- **La base (index, notes, couleurs, récents)** : `%APPDATA%\GribouilleGED\classeur.db` (Windows)
+  ou `~/.config/gribouilleged/gribouilleged.db` (Linux). Copiez ce fichier avec le dossier de stockage
   pour transférer Classeur sur une autre machine.
 - **Réglages (zoom, tri)** : `config.json` à côté de la base.
 
@@ -108,7 +108,7 @@ Raccourcis : `Ctrl+F` recherche · `Ctrl+N` nouveau classeur · `Ctrl+D` nouveau
 ```bash
 pip install -r requirements.txt
 python -m pytest          # 46 tests : arborescence 7 niveaux, recherche FTS5, OCR, aperçus…
-python -m classeur        # lancer l'application
+python -m gribouilleged        # lancer l'application
 ```
 
 Structure :
@@ -161,22 +161,22 @@ Depuis un menu, les erreurs sont invisibles : lancez depuis un terminal pour voi
 
 ```bash
 classeur
-cat ~/.config/classeur/erreur.log    # journal des erreurs écrit automatiquement
+cat ~/.config/gribouilleged/erreur.log    # journal des erreurs écrit automatiquement
 ```
 
 Vérifications usuelles :
 ```bash
 python3 -c "import tkinter"            # doit ne rien afficher (paquet python3-tk)
 sudo apt install python3-tk            # si le test ci-dessus échoue
-ls -l /usr/share/applications/classeur.desktop   # entrée de menu présente ?
+ls -l /usr/share/applications/gribouilleged.desktop   # entrée de menu présente ?
 ```
 
 ## Désinstallation
 
 - **Debian/Ubuntu (.deb)** :
-  - `sudo apt remove classeur` — retire le programme (vos documents et réglages sont conservés) ;
-  - `sudo apt purge classeur` — idem + nettoyage des fichiers de configuration système ;
-  - ou le script guidé embarqué : `sudo /usr/share/doc/classeur/desinstaller.sh` (propose aussi de supprimer vos documents) ;
-  - pour tout effacer : `sudo apt purge classeur && rm -rf ~/Documents/Classeur ~/.config/classeur`.
-- **Windows (installateur .exe)** : Panneau de configuration → Applications → Classeur → Désinstaller (créé automatiquement par l'installateur), ou menu Démarrer → Classeur → « Désinstaller Classeur ». Vos documents dans `Documents\Classeur` ne sont pas supprimés.
-- **Windows (ZIP portable)** : supprimez simplement le dossier `Classeur` (et `.donnees-classeur` si vous utilisiez le mode portable).
+  - `sudo apt remove gribouilleged` — retire le programme (vos documents et réglages sont conservés) ;
+  - `sudo apt purge gribouilleged` — idem + nettoyage des fichiers de configuration système ;
+  - ou le script guidé embarqué : `sudo /usr/share/doc/gribouilleged/desinstaller.sh` (propose aussi de supprimer vos documents) ;
+  - pour tout effacer : `sudo apt purge gribouilleged && rm -rf ~/Documents/GribouilleGED ~/.config/gribouilleged`.
+- **Windows (installateur .exe)** : Panneau de configuration → Applications → GribouilleGED → Désinstaller (créé automatiquement par l'installateur), ou menu Démarrer → GribouilleGED → « Désinstaller GribouilleGED ». Vos documents dans `Documents\GribouilleGED` ne sont pas supprimés.
+- **Windows (ZIP portable)** : supprimez simplement le dossier `GribouilleGED` (et .donnees-gribouilleged si vous utilisiez le mode portable).

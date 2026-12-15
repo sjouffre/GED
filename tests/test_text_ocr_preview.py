@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from classeur import ocr
-from classeur.text_extract import extract_text, pdf_text
-from classeur.preview import document_preview, image_thumbnail, pdf_first_page, text_preview
+from gribouilleged import ocr
+from gribouilleged.text_extract import extract_text, pdf_text
+from gribouilleged.preview import document_preview, image_thumbnail, pdf_first_page, text_preview
 
 
 def _make_docx(path, text):
@@ -113,7 +113,7 @@ def test_analyze_document_indexes_content(db, vault, sample_tree, tmp_path, monk
     row = db.get_document(doc["id"])
     assert row["analyse_ok"] == 1
     assert "facture de gaz" in row["contenu"]
-    from classeur.search import search_documents
+    from gribouilleged.search import search_documents
 
     assert len(search_documents(db, "gaz")) == 1
 
@@ -138,7 +138,7 @@ def test_analyze_document_pdf_with_text_no_ocr(db, vault, sample_tree, tmp_path,
     n = ocr.analyze_document(db, vault.root, doc["id"])
     assert n > 40
     assert not called
-    from classeur.search import search_documents
+    from gribouilleged.search import search_documents
 
     assert len(search_documents(db, "attestation")) == 1
 

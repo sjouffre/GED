@@ -5,7 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_help_pane_built_before_theme_applied():
-    src = (ROOT / "classeur" / "app.py").read_text(encoding="utf-8")
+    src = (ROOT / "gribouilleged" / "app.py").read_text(encoding="utf-8")
     init = src[src.index("class ClasseurApp"):]
     init = init[: init.index("def _build_menu")]
     i_help = init.index("self._build_help_pane()")
@@ -16,11 +16,11 @@ def test_help_pane_built_before_theme_applied():
 
 
 def test_launcher_logs_stderr():
-    launcher = (ROOT / "packaging" / "debian" / "classeur").read_text(encoding="utf-8")
+    launcher = (ROOT / "packaging" / "debian" / "gribouilleged").read_text(encoding="utf-8")
     assert "erreur.log" in launcher
-    assert "PYTHONPATH=/usr/lib/classeur" in launcher
+    assert "PYTHONPATH=/usr/lib/gribouilleged" in launcher
 
 
 def test_main_logs_traceback():
-    src = (ROOT / "classeur" / "__main__.py").read_text(encoding="utf-8")
+    src = (ROOT / "gribouilleged" / "__main__.py").read_text(encoding="utf-8")
     assert "erreur.log" in src and "traceback" in src

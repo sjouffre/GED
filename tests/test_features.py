@@ -3,10 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from classeur import coffre
-from classeur.db import GedDB
-from classeur.search import search_documents
-from classeur.vault import DepthError, DuplicateNameError, Vault, VaultError, sha256_file
+from gribouilleged import coffre
+from gribouilleged.db import GedDB
+from gribouilleged.search import search_documents
+from gribouilleged.vault import DepthError, DuplicateNameError, Vault, VaultError, sha256_file
 
 
 def _file(tmp_path, name, content=b"donnees"):

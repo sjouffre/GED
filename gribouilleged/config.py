@@ -5,8 +5,10 @@ import os
 import platform
 from pathlib import Path
 
-APP_NAME = "Classeur"
-PACKAGE = "classeur"
+APP_NAME = "GribouilleGED"
+PACKAGE = "gribouilleged"
+LEGACY_PACKAGE = "classeur"
+LEGACY_APP_NAME = "Classeur"
 
 MIN_ZOOM = 0.7
 MAX_ZOOM = 2.0
@@ -20,8 +22,32 @@ DEFAULT_DOC_SORT = "date"
 def portable_root():
     base = Path(__file__).resolve().parent.parent
     if (base / "PORTABLE.txt").exists():
-        return base / ".donnees-classeur"
+        return base / ".donnees-gribouilleged"
     return None
+
+
+def _legacy_dirs():
+    if platform.system() == "Windows":
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+        return Path(base) / LEGACY_APP_NAME, Path(base) / APP_NAME
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return Path(base) / LEGACY_PACKAGE, Path(base) / PACKAGE
+
+
+def migrate_legacy() -> None:
+    old_cfg, new_cfg = _legacy_dirs()
+    try:
+        if old_cfg.exists() and not new_cfg.exists():
+            os.rename(str(old_cfg), str(new_cfg))
+    except OSError:
+        pass
+    old_vault = Path(os.path.expanduser("~/Documents")) / LEGACY_APP_NAME
+    new_vault = Path(os.path.expanduser("~/Documents")) / APP_NAME
+    try:
+        if old_vault.exists() and not new_vault.exists():
+            os.rename(str(old_vault), str(new_vault))
+    except OSError:
+        pass
 
 
 def config_dir() -> Path:
@@ -46,7 +72,7 @@ def default_vault() -> Path:
 
 
 def db_path() -> Path:
-    return config_dir() / "classeur.db"
+    return config_dir() / "gribouilleged.db"
 
 
 def cache_dir() -> Path:
@@ -77,6 +103,7 @@ def clamp_zoom(value) -> float:
 
 
 def load_config() -> dict:
+    migrate_legacy()
     cfg = dict(DEFAULT_CONFIG)
     p = config_dir() / "config.json"
     try:
